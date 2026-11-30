@@ -1,4 +1,4 @@
-# APUF-Lite v0.6.4
+# APUF-Lite v0.6.5
 
 ## OneKey
 
@@ -27,7 +27,20 @@ python -u train_apuf.py \
   2>&1 | tee results/training_v064.log
 ```
 
-### Main changes
+### Changes in v0.6.5
+
+- Stress convention made explicit and tested: model stress is
+  `(1/V) dE/d eps` in eV/A^3, tensile positive, the same as ASE/extxyz labels
+  (see `docs/FORCE_STRESS_TRAINING.md`, `tests/test_stress_convention.py`).
+  Check a dataset with `python -m src.stress_convention DATA.extxyz`.
+- `benchmarks/benchmark_apuf_invariant.py` adds a per-phase breakdown
+  (inference vs `create_graph` training, with/without stress, optimizer) and a
+  per-update cost model; the legacy summary lines are unchanged.
+- Angular branch folds `1/|r|` into the pair weight (same function, fewer
+  pair-sized intermediates). See `docs/PROFILING_V065.md`.
+- Version strings aligned: `VERSION`, this README and `lakefile.lean`.
+
+### Main changes (v0.6.4)
 
 - Deterministic shuffled-cycle sampling without replacement until all train
   structures have been visited.
