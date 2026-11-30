@@ -102,16 +102,20 @@ class APUFInvariant(nn.Module):
 
         # O(3)-invariant angular branch. For each radial channel, aggregate
         # weighted unit directions; the Gram matrix removes orientation.
+        #   moments[n,k] = sum_{j,s} w[n,j,s,k] * dr[n,j,s] / |dr[n,j,s]|
+        # The 1/|dr| factor is folded into the per-pair scalar weight [N,N,S]
+        # instead of materializing unit vectors [N,N,S,3] (identical value,
+        # one fewer pair-sized tensor in forward/backward/double-backward).
         safe_dist=dist.clamp_min(1e-8)
-        unit=dr/safe_dist.unsqueeze(-1)
+        pair_scale=inside.to(pos.dtype)*cutoff_env/safe_dist
         centers=(torch.arange(self.radial_channels,device=pos.device,dtype=pos.dtype)+1.0)
         centers=centers/(self.radial_channels+1.0)*self.cutoff
         widths=self.cutoff/(self.radial_channels+1.0)
         radial_basis=torch.exp(-((dist.unsqueeze(-1)-centers)**2)/(2.0*widths**2))
-        radial_basis=radial_basis*inside.unsqueeze(-1).to(pos.dtype)*cutoff_env.unsqueeze(-1)
+        radial_basis=radial_basis*pair_scale.unsqueeze(-1)
         coeff=torch.sigmoid(self.angular_coeff(z)) # [N,K]
         weighted=radial_basis*coeff[:,None,None,:]
-        moments=torch.einsum("njsk,njsd->nkd",weighted,unit)
+        moments=torch.einsum("njsk,njsd->nkd",weighted,dr)
         gram=torch.einsum("nkd,nld->nkl",moments,moments)
         e_ang=self.angular_readout(gram.reshape(n,-1)).squeeze(-1)
         return (e_rad+e_ang+self.atomic_energy[z]).sum()

@@ -14,9 +14,41 @@ convention used here is:
 
 `sigma = (1/V) d E_eps / d eps | eps=0`, with `V = abs(det(H))`.
 
-The actual production implementation must document the row/column convention,
-cell deformation convention, units, and sign mapping to the chosen DFT code.
-Many atomistic packages report the opposite sign or a virial convention.
+## Implemented convention (APUF-Invariant, `src/apuf_invariant.py`)
+
+- Geometry is row-vector: positions `R` are `[N,3]`, lattice vectors are the
+  rows of `H`. A strain acts as `R' = R (I + eps)^T`, `H' = H (I + eps)^T`.
+- `energy_force_stress` differentiates with respect to `eps_sym = (eps + eps^T)/2`
+  and returns `sigma = (1/V) dE/d eps_sym` (symmetrized), `V = |det H|`.
+- Units: eV/A^3. Sign: tensile positive. A compressed cell has negative
+  diagonal stress; pressure is `P = -tr(sigma)/3`; `tr(sigma)/3 = dE/dV`.
+- This is the convention of ASE `Atoms.get_stress(voigt=False)` and of the
+  extxyz `stress="..."` key as read by ASE (9 values, no sign change).
+  `train_apuf.py` compares model stress to those labels directly, with no
+  conversion. Mapping from other sources:
+  - VASP OUTCAR `in kB` row / reported pressure: compressive positive in kBar;
+    multiply by `-0.1 GPa = -1/1602.1766 eV/A^3`.
+  - Stress in GPa: divide by 160.21766.
+  - Virial `W` (energy units): `sigma = -W / V`.
+
+Machine checks (`tests/test_stress_convention.py`):
+
+- `test_trace_over_three_equals_volume_derivative`: model `tr(sigma)/3` equals a
+  finite-difference `dE/dV` under isotropic scaling of `R` and `H`.
+- `test_shear_component_matches_symmetric_strain`: every off-diagonal component
+  equals a finite difference along a symmetric shear strain.
+- `test_compressed_volume_spring_has_negative_stress`: with an analytic energy
+  `k (V - V0)^2 / (2 V0)`, `energy_force_stress` returns `k (V - V0)/V0 * I`,
+  negative when compressed.
+- `test_li_labels_are_tensile_positive_eV_per_A3` (no torch needed): on
+  `examples/Li.xyz`, fitting `E(V)` across the 63 frames and regressing the
+  label `tr(sigma)/3` on the fitted `dE/dV` gives slope 1.06, correlation 0.98.
+  The labels therefore share the model's sign and units.
+
+Run the same label check on any extxyz file with
+`python -m src.stress_convention DATA.extxyz`; it prints the slope and the
+convention it implies (exit code 0 only for the APUF/ASE convention). It needs
+at least 8 labelled frames of one composition that span a range of volumes.
 
 ## Joint loss
 
@@ -52,9 +84,10 @@ loss.backward()
 through derivatives. Periodic neighbor lists must be rebuilt consistently under
 strain; stale neighbor lists corrupt stress gradients near cutoff changes.
 
-## Toy-test limitation
+## Test limitations
 
-The included finite-difference stress helper is only a mathematical diagnostic
-on a non-periodic toy energy. It does not implement periodic stress labels or
-validate DFT accuracy. Production stress training requires cell-aware PBC,
-consistent virial/stress conventions, and benchmark comparisons.
+The finite-difference tests prove that the stress is the strain derivative of
+the model energy and that the sign and units match ASE-style labels. They do
+not validate DFT accuracy; that needs validation-split stress MAE and
+benchmark comparisons. The legacy `src/torch_lecer.py` prototype uses the same
+formula but always applies periodic images with a fixed `image_range`.

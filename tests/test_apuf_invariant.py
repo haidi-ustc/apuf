@@ -84,6 +84,48 @@ class APUFInvariantTests(unittest.TestCase):
         after=list(self.model.parameters())
         self.assertTrue(any(not torch.equal(old,new.detach()) for old,new in zip(before,after)))
 
+    def _reference_energy(self, z, pos, cell, strain, shifts):
+        """v0.6.4 formula with explicit unit vectors, kept as a regression oracle."""
+        m=self.model
+        if strain is not None:
+            f=torch.eye(3,dtype=pos.dtype)+strain
+            pos=pos@f.T; cell=cell@f.T
+        n=z.numel()
+        dr=pos[:,None,None,:]-(pos[None,:,None,:]+(shifts@cell)[None,None,:,:])
+        dist=torch.linalg.vector_norm(dr,dim=-1)
+        excluded=torch.eye(n,dtype=torch.bool)[:,:,None]&(shifts.abs().sum(-1)==0)[None,None,:]
+        inside=(dist<m.cutoff)&(~excluded)
+        env_c=0.5*(torch.cos(torch.pi*(dist/m.cutoff).clamp(0.0,1.0))+1.0)
+        envelope=torch.where(inside,env_c*torch.exp(-dist/m.decay),torch.zeros_like(dist))
+        env=envelope.sum(-1)@m.neighbor_basis(z)
+        h=m.element(z)+m.alpha*torch.einsum("ndr,nr->nd",m.low_rank[z],torch.tanh(env))
+        e_rad=m.radial_readout(torch.cat([h,env],dim=-1)).squeeze(-1)
+        unit=dr/dist.clamp_min(1e-8).unsqueeze(-1)
+        centers=(torch.arange(m.radial_channels,dtype=pos.dtype)+1.0)/(m.radial_channels+1.0)*m.cutoff
+        widths=m.cutoff/(m.radial_channels+1.0)
+        rb=torch.exp(-((dist.unsqueeze(-1)-centers)**2)/(2.0*widths**2))
+        rb=rb*inside.unsqueeze(-1).to(pos.dtype)*env_c.unsqueeze(-1)
+        w=rb*torch.sigmoid(m.angular_coeff(z))[:,None,None,:]
+        mom=torch.einsum("njsk,njsd->nkd",w,unit)
+        gram=torch.einsum("nkd,nld->nkl",mom,mom)
+        e_ang=m.angular_readout(gram.reshape(n,-1)).squeeze(-1)
+        return (e_rad+e_ang+m.atomic_energy[z]).sum()
+
+    def test_folded_angular_weight_matches_unit_vector_reference(self):
+        shifts=torch.tensor([[i,j,k] for i in range(-1,2)
+                             for j in range(-1,2) for k in range(-1,2)],
+                            dtype=torch.float64)
+        pos=self.pos.clone().requires_grad_(True)
+        eps=torch.zeros((3,3),dtype=torch.float64,requires_grad=True)
+        strain=0.5*(eps+eps.T)
+        e_new=self.model(self.z,pos,self.cell,strain=strain,image_shifts=shifts)
+        g_new=torch.autograd.grad(e_new,(pos,eps))
+        e_ref=self._reference_energy(self.z,pos,self.cell,strain,shifts)
+        g_ref=torch.autograd.grad(e_ref,(pos,eps))
+        self.assertTrue(torch.allclose(e_new,e_ref,atol=1e-12,rtol=1e-12))
+        for a,b in zip(g_new,g_ref):
+            self.assertTrue(torch.allclose(a,b,atol=1e-11,rtol=1e-10))
+
     def test_cached_image_shift_path_matches_internal_path(self):
         shifts=torch.tensor([[i,j,k] for i in range(-1,2)
                              for j in range(-1,2) for k in range(-1,2)],
