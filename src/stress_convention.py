@@ -15,9 +15,12 @@ The fit is only meaningful if the frames span a range of volumes; thermal
 noise in E and sigma lowers the correlation but should not flip the sign.
 
 Usage: python -m src.stress_convention path/to/data.extxyz
+
+Requires Python >= 3.9 (the project's supported interpreter); do not use
+3.10+ stdlib such as statistics.correlation here.
 """
 from __future__ import annotations
-import math, statistics, sys
+import math, sys
 from collections import defaultdict
 from .data_pipeline import parse_extxyz
 
@@ -26,6 +29,21 @@ def _det3(m):
     a, b, c = m[0:3], m[3:6], m[6:9]
     return (a[0]*(b[1]*c[2]-b[2]*c[1]) - a[1]*(b[0]*c[2]-b[2]*c[0])
             + a[2]*(b[0]*c[1]-b[1]*c[0]))
+
+
+def _pearson(x, y):
+    """Pearson correlation (statistics.correlation needs Python 3.10+).
+
+    Returns nan when either input has zero variance.
+    """
+    n = len(x)
+    mx = sum(x)/n; my = sum(y)/n
+    sxy = sum((a - mx)*(b - my) for a, b in zip(x, y))
+    sxx = sum((a - mx)**2 for a in x)
+    syy = sum((b - my)**2 for b in y)
+    if sxx <= 0.0 or syy <= 0.0:
+        return float("nan")
+    return sxy/math.sqrt(sxx*syy)
 
 
 def _solve(a, b):
@@ -78,14 +96,14 @@ def stress_volume_consistency(frames, min_frames=8):
     _, c1, c2 = _solve([[s[0], s[1], s[2]], [s[1], s[2], s[3]], [s[2], s[3], s[4]]], rhs)
     dedv = [(c1 + 2.0*c2*t)/scale for t in x]
     slope = sum(d*p for d, p in zip(dedv, trace))/sum(d*d for d in dedv)
-    corr = statistics.correlation(dedv, trace) if len(set(dedv)) > 1 else float("nan")
+    corr = _pearson(dedv, trace)
     if not math.isfinite(slope):
         raise ValueError("non-finite slope")
     return {
         "composition": dict(comp), "frames_used": len(used),
         "volume_min_A3": min(vol), "volume_max_A3": max(vol),
         "slope_trace_over_dEdV": slope, "correlation": corr,
-        "volume_trace_correlation": statistics.correlation(vol, trace),
+        "volume_trace_correlation": _pearson(vol, trace),
     }
 
 

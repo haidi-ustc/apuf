@@ -119,7 +119,8 @@ class APUFInvariantTests(unittest.TestCase):
         eps=torch.zeros((3,3),dtype=torch.float64,requires_grad=True)
         strain=0.5*(eps+eps.T)
         e_new=self.model(self.z,pos,self.cell,strain=strain,image_shifts=shifts)
-        g_new=torch.autograd.grad(e_new,(pos,eps))
+        # strain is shared with the reference graph below, so keep it alive.
+        g_new=torch.autograd.grad(e_new,(pos,eps),retain_graph=True)
         e_ref=self._reference_energy(self.z,pos,self.cell,strain,shifts)
         g_ref=torch.autograd.grad(e_ref,(pos,eps))
         self.assertTrue(torch.allclose(e_new,e_ref,atol=1e-12,rtol=1e-12))
