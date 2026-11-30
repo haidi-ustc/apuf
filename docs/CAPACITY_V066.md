@@ -1,4 +1,36 @@
-# APUF-Lite v0.6.6: `--radial-scalars` (opt-in radial capacity)
+# APUF-Lite v0.6.6-v0.6.7: radial scalar densities (`radial_scalars`)
+
+Status: opt-in in v0.6.6; **default on since v0.6.7**. Opt out with
+`train_apuf.py --no-radial-scalars` (or `APUFInvariant(radial_scalars=False)`)
+to reproduce the v0.6.5 model exactly.
+
+## Result that made it the default (v0.6.7)
+
+Validation errors on Li. **All rows use the same sequential split
+(6008/751/750), seed 42, lr 5e-4 and the same budget: 10 epochs x 1000
+structures at batch 8 (1250 optimizer updates), on one GPU.** The one exception
+is the "epoch-7 reference" row: it is the epoch-7 point of the earlier 20-epoch
+batch-32 run, which had seen the same 10k structures but made fewer updates.
+The flag-off batch-8 row is diagnostic run E3, launched with the default loss
+weights. That makes it the matched control for the bold row; it was relayed
+once with a lambda_E=10 lambda_F=1 label, which does not match the E3 command.
+The constant-predictor baseline on this validation split is **0.224 eV/atom**.
+
+| config | E MAE (eV/atom) | E / baseline | F MAE (eV/A) | S MAE (eV/A^3) |
+|---|---|---|---|---|
+| flag off, default weights (E3, matched control) | 0.1067 | 0.48 | 0.0527 | 0.0209 |
+| flag off, default weights, epoch-7 reference (batch 32) | 0.116 | 0.52 | 0.060 | 0.022 |
+| flag on, lambda_E=10 lambda_F=1 | 0.0418 | 0.19 | 0.0676 | 0.0106 |
+| flag on, lambda_E=1 lambda_F=3 | 0.0389 | 0.17 | 0.0464 | 0.0098 |
+| flag on, lambda_E=3 lambda_F=10 | 0.0373 | 0.17 | 0.0449 | 0.0099 |
+| **flag on, default weights (lambda_E=1 lambda_F=10)** | **0.0282** | **0.13** | **0.0306** | **0.0069** |
+
+Against the matched control (same weights, split, seed and budget), the flag
+lowers validation MAE 3.8x for energy, 1.7x for forces and 3.0x for stress.
+With the flag on, the default weights also beat every reweighting tried. The
+flag-on/default curve was still improving at epoch 10 (E MAE 0.0598 at
+epoch 4, 0.0387 at epoch 7, 0.0282 at epoch 10), so these are not converged
+numbers. They come from a single seed and a single split.
 
 ## Always report energy next to the constant baseline
 
@@ -48,14 +80,18 @@ exact derivatives of one energy. They are element-blind; per-element
 densities are future work for multi-element data.
 The angular branch, including the v0.6.5 `1/|r|` fold, is unchanged.
 
-- Flag off (default): v0.6.5 behaviour exactly. Parameter names, shapes and
-  seeded initial values are unchanged, the energy is bitwise equal and
+- Flag off (`--no-radial-scalars`): v0.6.5 behaviour exactly. Parameter
+  names, shapes and seeded initial values are unchanged, the energy is bitwise equal and
   derivatives match to float64 round-off. `tests/test_radial_scalars.py`
   checks this against a frozen copy, `tests/apuf_v065_reference.py`.
-  Old checkpoints load unchanged.
-- The flag is stored as `config["radial_scalars"]` in the checkpoint. A
-  config without the key means off. `train_apuf.py` prints a `[MODEL]` line
-  with the actual parameter count and flag.
+  Old checkpoints load unchanged through `model_from_config`.
+- The mode is stored as `config["radial_scalars"]` in every checkpoint, and
+  `code_version` (the VERSION string) is stored at the checkpoint's top level.
+  Rebuild models with `src.apuf_invariant.model_from_config(config)`: a config
+  without the key comes from before v0.6.6 and means off, even though the
+  constructor default is now on. `compare_mattersim.py` uses this helper.
+  `train_apuf.py` prints a `[MODEL]` line with the actual parameter count and
+  flag.
 - Flag-on tests cover rotation, translation and permutation invariance, and
   finite-difference forces and stress (diagonal and shear).
 

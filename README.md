@@ -1,4 +1,4 @@
-# APUF-Lite v0.6.6
+# APUF-Lite v0.6.7
 
 ## OneKey
 
@@ -26,6 +26,28 @@ python -u train_apuf.py \
   --out results/apuf_v064.pt \
   2>&1 | tee results/training_v064.log
 ```
+
+### Changes in v0.6.7
+
+- `radial_scalars` is now **on by default** (constructor and `train_apuf.py`).
+  Use `--no-radial-scalars` to reproduce the v0.6.5 model exactly. Every
+  checkpoint records the mode (`config["radial_scalars"]`) and `code_version`.
+  Load checkpoints with `model_from_config` so pre-v0.6.6 checkpoints
+  rebuild flag-off.
+- Measured on Li. Same split, seed 42, same budget: 10 epochs x 1000
+  structures, batch 8, default loss weights. Constant-predictor baseline:
+  0.224 eV/atom on validation.
+
+  | radial_scalars | E MAE eV/atom (/ baseline) | F MAE eV/A | S MAE eV/A^3 |
+  |---|---|---|---|
+  | off, epoch-7 reference of a batch-32 run | 0.116 (0.52) | 0.060 | 0.022 |
+  | off (run E3, matched control) | 0.1067 (0.48) | 0.0527 | 0.0209 |
+  | **on** | **0.0282 (0.13)** | **0.0306** | **0.0069** |
+
+  Single seed, still improving at epoch 10. Full table in
+  `docs/CAPACITY_V066.md`.
+- The benchmark builds the default (flag-on) model; use
+  `--no-radial-scalars` to reproduce pre-v0.6.7 benchmark numbers.
 
 ### Changes in v0.6.6
 

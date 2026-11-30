@@ -152,10 +152,10 @@ if grep -R -nE '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' APUF APUF.lean;
 fi
 
 END="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-cat > results/feedback-v0.6.6.json <<EOF
+cat > results/feedback-v0.6.7.json <<EOF
 {
   "project": "APUF-Lite",
-  "version": "v0.6.6",
+  "version": "v0.6.7",
   "hypothesis": "APUF-Invariant: radial LECER plus angular Gram invariants with scalar energy output",
   "started_utc": "$START",
   "finished_utc": "$END",
@@ -181,8 +181,8 @@ cat > results/feedback-v0.6.6.json <<EOF
 }
 EOF
 
-cat > results/feedback-v0.6.6.md <<EOF
-# APUF-Lite v0.6.6 test feedback
+cat > results/feedback-v0.6.7.md <<EOF
+# APUF-Lite v0.6.7 test feedback
 
 - Started (UTC): $START
 - Finished (UTC): $END
@@ -261,10 +261,10 @@ python3 - <<'PY'
 from pathlib import Path
 import zipfile
 root = Path(".")
-out = root / "results" / "APUF-Lite-v0.6.6-feedback.zip"
+out = root / "results" / "APUF-Lite-v0.6.7-feedback.zip"
 include = [
-    "results/feedback-v0.6.6.md",
-    "results/feedback-v0.6.6.json",
+    "results/feedback-v0.6.7.md",
+    "results/feedback-v0.6.7.json",
     "results/python_test.log",
     "results/data_split_smoke.log",
     "results/li_auto_split/dataset_manifest.json",

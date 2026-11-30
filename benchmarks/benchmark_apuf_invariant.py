@@ -1,7 +1,8 @@
 """APUF-Invariant single-structure benchmark.
 
 The first block (device= ... peak_memory_bytes=) is the legacy measurement and
-is unchanged so earlier numbers stay comparable: E+F+S inference via the
+is unchanged so earlier numbers stay comparable (since v0.6.7 the model default
+has radial_scalars on; pass --no-radial-scalars to reproduce pre-v0.6.7 numbers): E+F+S inference via the
 uncached path (pbc tensor, image shifts rebuilt per call).
 
 The phase block measures the path train_apuf.py actually executes (pbc tuple,
@@ -118,11 +119,14 @@ def main():
     ap.add_argument("--batch-size",type=int,default=32,help="cost model: structures per optimizer update")
     ap.add_argument("--stress-per-batch",type=int,default=1,help="cost model: stress samples per update")
     ap.add_argument("--no-phases",action="store_true",help="print only the legacy summary")
+    ap.add_argument("--no-radial-scalars",action="store_true",
+                    help="benchmark the v0.6.5 model (radial_scalars off; matches pre-v0.6.7 numbers)")
     a=ap.parse_args()
     device="cuda" if a.device=="auto" and torch.cuda.is_available() else ("cpu" if a.device=="auto" else a.device)
     if device=="cuda" and not torch.cuda.is_available(): raise RuntimeError("CUDA unavailable")
     dtype=torch.float32
-    model=APUFInvariant(hidden=32,rank=4,radial_channels=3,cutoff=4.5,image_range=1).to(device=device,dtype=dtype)
+    model=APUFInvariant(hidden=32,rank=4,radial_channels=3,cutoff=4.5,image_range=1,
+                        radial_scalars=not a.no_radial_scalars).to(device=device,dtype=dtype)
     z=torch.randint(1,119,(a.atoms,),device=device)
     pos=torch.rand((a.atoms,3),device=device,dtype=dtype)*5.0
     cell=torch.eye(3,device=device,dtype=dtype)*10.0
@@ -140,6 +144,7 @@ def main():
     print(f"milliseconds_per_step={1000*elapsed/a.steps:.3f}")
     print(f"atoms_per_second={a.atoms*a.steps/elapsed:.1f}")
     if device=="cuda": print(f"peak_memory_bytes={torch.cuda.max_memory_allocated()}")
+    print(f"radial_scalars={model.radial_scalars}")
     if not a.no_phases:
         run_phases(model,z,pos,cell,a.steps,a.warmup,device,a.batch_size,a.stress_per_batch)
 

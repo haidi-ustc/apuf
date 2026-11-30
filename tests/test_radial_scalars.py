@@ -1,11 +1,12 @@
-"""v0.6.6 --radial-scalars: flag-on physics checks and flag-off regression."""
+"""radial_scalars (opt-in v0.6.6, default since v0.6.7): flag-on physics checks
+and flag-off (--no-radial-scalars) regression against frozen v0.6.5."""
 import importlib.util
 import math
 import unittest
 from pathlib import Path
 
 import torch
-from src.apuf_invariant import APUFInvariant, energy_force_stress
+from src.apuf_invariant import APUFInvariant, energy_force_stress, model_from_config
 
 _REF_PATH = Path(__file__).resolve().parent/"apuf_v065_reference.py"
 
@@ -91,12 +92,19 @@ class RadialScalarsOnTests(unittest.TestCase):
             self.assertAlmostEqual(float(s[a, b]), fd, places=7)
 
     def test_checkpoint_config_round_trip(self):
+        # v0.6.7: the constructor default is on.
+        self.assertTrue(APUFInvariant(**CONFIG).radial_scalars)
         on = APUFInvariant(**CONFIG, radial_scalars=True)
-        restored = APUFInvariant(**{**CONFIG, "radial_scalars": True})
+        restored = model_from_config({**CONFIG, "radial_scalars": True})
         restored.load_state_dict(on.state_dict(), strict=True)
         self.assertTrue(restored.radial_scalars)
-        # v0.6.5 checkpoints carry no radial_scalars key -> flag off.
-        self.assertFalse(APUFInvariant(**CONFIG).radial_scalars)
+        off = APUFInvariant(**CONFIG, radial_scalars=False)
+        self.assertFalse(model_from_config({**CONFIG, "radial_scalars": False}).radial_scalars)
+        # Pre-v0.6.6 checkpoints carry no radial_scalars key and were trained
+        # with the feature off: model_from_config must rebuild them flag-off.
+        legacy = model_from_config(dict(CONFIG))
+        self.assertFalse(legacy.radial_scalars)
+        legacy.load_state_dict(off.state_dict(), strict=True)
 
 
 class RadialScalarsOffRegressionTests(unittest.TestCase):

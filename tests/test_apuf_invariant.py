@@ -85,7 +85,8 @@ class APUFInvariantTests(unittest.TestCase):
         self.assertTrue(any(not torch.equal(old,new.detach()) for old,new in zip(before,after)))
 
     def _reference_energy(self, z, pos, cell, strain, shifts):
-        """v0.6.4 formula with explicit unit vectors, kept as a regression oracle."""
+        """v0.6.4 formula with explicit unit vectors (plus the v0.6.6 density term
+        when the model has it), kept as a regression oracle for the 1/|r| fold."""
         m=self.model
         if strain is not None:
             f=torch.eye(3,dtype=pos.dtype)+strain
@@ -99,12 +100,15 @@ class APUFInvariantTests(unittest.TestCase):
         envelope=torch.where(inside,env_c*torch.exp(-dist/m.decay),torch.zeros_like(dist))
         env=envelope.sum(-1)@m.neighbor_basis(z)
         h=m.element(z)+m.alpha*torch.einsum("ndr,nr->nd",m.low_rank[z],torch.tanh(env))
-        e_rad=m.radial_readout(torch.cat([h,env],dim=-1)).squeeze(-1)
         unit=dr/dist.clamp_min(1e-8).unsqueeze(-1)
         centers=(torch.arange(m.radial_channels,dtype=pos.dtype)+1.0)/(m.radial_channels+1.0)*m.cutoff
         widths=m.cutoff/(m.radial_channels+1.0)
         rb=torch.exp(-((dist.unsqueeze(-1)-centers)**2)/(2.0*widths**2))
         rb=rb*inside.unsqueeze(-1).to(pos.dtype)*env_c.unsqueeze(-1)
+        radial_in=[h,env]
+        if m.radial_scalars:  # v0.6.6+ density term d[n,k]=sum_{j,s} g_k fc
+            radial_in.append(rb.sum(dim=(1,2)))
+        e_rad=m.radial_readout(torch.cat(radial_in,dim=-1)).squeeze(-1)
         w=rb*torch.sigmoid(m.angular_coeff(z))[:,None,None,:]
         mom=torch.einsum("njsk,njsd->nkd",w,unit)
         gram=torch.einsum("nkd,nld->nkl",mom,mom)

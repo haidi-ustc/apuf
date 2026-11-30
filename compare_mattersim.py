@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from ase.io import read
 from ase.calculators.calculator import Calculator
-from src.apuf_invariant import APUFInvariant, energy_force_stress
+from src.apuf_invariant import APUFInvariant, energy_force_stress, model_from_config
 from src.data_pipeline import load_ase_atoms
 
 
@@ -38,7 +38,7 @@ class APUFCalculator(Calculator):
 
 def load_apuf(path,device):
     ckpt=torch.load(path,map_location=device,weights_only=False)
-    model=APUFInvariant(**ckpt["config"]).to(device)
+    model=model_from_config(ckpt["config"]).to(device)
     model.load_state_dict(ckpt["state_dict"]); model.eval()
     return model
 

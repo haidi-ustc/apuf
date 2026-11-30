@@ -8,6 +8,13 @@ from src.apuf_invariant import APUFInvariant, energy_force_stress
 from src.data_pipeline import load_ase_atoms, prepare_dataset
 
 
+def code_version():
+    try:
+        return (Path(__file__).resolve().parent/"VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
 def stamp():
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
 
@@ -173,8 +180,11 @@ def main():
     ap.add_argument("--rank",type=int,default=8)
     ap.add_argument("--radial-channels",type=int,default=4)
     ap.add_argument("--cutoff",type=float,default=5.0)
-    ap.add_argument("--radial-scalars",action="store_true",
-                    help="append K per-atom Gaussian radial densities to the radial readout (v0.6.6, default off)")
+    ap.add_argument("--radial-scalars",dest="radial_scalars",action="store_true",default=True,
+                    help="append K per-atom Gaussian radial densities to the radial readout "
+                         "(default on since v0.6.7; flag kept so older command lines still work)")
+    ap.add_argument("--no-radial-scalars",dest="radial_scalars",action="store_false",
+                    help="opt out: reproduce the v0.6.5 model exactly")
     ap.add_argument("--device",default="auto",choices=["auto","cpu","cuda"])
     ap.add_argument("--lambda-energy",type=float,default=1.0)
     ap.add_argument("--lambda-force",type=float,default=10.0)
@@ -387,7 +397,8 @@ def main():
                 "max_z":model.max_z,"hidden":args.hidden,"rank":args.rank,
                 "radial_channels":args.radial_channels,"cutoff":args.cutoff,
                 "radial_scalars":bool(args.radial_scalars)},
-                "history":epoch_rows+[rec],"best_epoch":best_epoch},out)
+                "history":epoch_rows+[rec],"best_epoch":best_epoch,
+                "code_version":code_version()},out)
         else:
             stale+=1
         rec["early_stopped"]=stale>=args.patience
@@ -423,6 +434,7 @@ def main():
         "elemental_reference_energies_eV":elemental_reference,
         "max_steps_per_epoch":args.max_steps_per_epoch,
         "radial_scalars":bool(args.radial_scalars),
+        "code_version":code_version(),
         "optimizer_updates_per_epoch":int(np.ceil(steps_per_epoch/args.batch_size))
     }
     summary_path.write_text(json.dumps(summary,indent=2),encoding="utf-8")

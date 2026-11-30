@@ -13,7 +13,7 @@ from torch import nn
 class APUFInvariant(nn.Module):
     def __init__(
         self, max_z=118, hidden=64, rank=8, radial_channels=4,
-        cutoff=5.0, decay=2.0, image_range=1, alpha=0.25, radial_scalars=False,
+        cutoff=5.0, decay=2.0, image_range=1, alpha=0.25, radial_scalars=True,
     ):
         super().__init__()
         if rank < 1 or hidden < rank or radial_channels < 1:
@@ -22,9 +22,10 @@ class APUFInvariant(nn.Module):
         self.radial_channels=int(radial_channels)
         self.cutoff=float(cutoff); self.decay=float(decay)
         self.image_range=int(image_range); self.alpha=float(alpha)
-        # Opt-in (v0.6.6): append K per-atom radial densities
-        # d[n,k] = sum_{j,s} g_k(r) * fc(r) to the radial readout input.
-        # Off reproduces v0.6.5 exactly (same parameters, init and numerics).
+        # Default on since v0.6.7 (opt-in in v0.6.6): append K per-atom radial
+        # densities d[n,k] = sum_{j,s} g_k(r) * fc(r) to the radial readout input.
+        # radial_scalars=False reproduces v0.6.5 exactly (same parameters, init
+        # and numerics). Rebuild checkpointed models with model_from_config().
         self.radial_scalars=bool(radial_scalars)
 
         self.element=nn.Embedding(max_z+1,hidden)
@@ -138,6 +139,18 @@ class APUFInvariant(nn.Module):
         centers=centers/(self.radial_channels+1.0)*self.cutoff
         widths=self.cutoff/(self.radial_channels+1.0)
         return torch.exp(-((dist.unsqueeze(-1)-centers)**2)/(2.0*widths**2))
+
+
+def model_from_config(config):
+    """Build APUFInvariant from a checkpoint config.
+
+    Checkpoints written before v0.6.6 have no "radial_scalars" key and were
+    produced with the feature off, so a missing key means False, not the
+    constructor default.
+    """
+    config=dict(config)
+    config.setdefault("radial_scalars",False)
+    return APUFInvariant(**config)
 
 
 def energy_force_stress(model, atomic_numbers, positions, cell, create_graph=True, pbc=None, compute_stress=True, image_shifts=None):
