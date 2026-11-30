@@ -1,0 +1,9 @@
+torch_version=2.10.0+cpu
+torch_cuda_build=None
+cuda_available=False
+device=cpu
+atoms=16 steps=2
+parameters=20605
+seconds=0.001838
+milliseconds_per_step=0.919
+atoms_per_second=17413.0

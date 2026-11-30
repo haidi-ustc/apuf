@@ -1,0 +1,66 @@
+usage: train_apuf.py [-h] [--data DATA] [--train TRAIN] [--valid VALID]
+                     [--test TEST] [--split-dir SPLIT_DIR]
+                     [--split-method {auto,sequential,random,stratified}]
+                     [--train-ratio TRAIN_RATIO] [--valid-ratio VALID_RATIO]
+                     [--test-ratio TEST_RATIO] [--seed SEED]
+                     [--no-mattersim-tools] [--out OUT] [--epochs EPOCHS]
+                     [--lr LR] [--min-lr MIN_LR]
+                     [--scheduler-patience SCHEDULER_PATIENCE]
+                     [--scheduler-factor SCHEDULER_FACTOR] [--hidden HIDDEN]
+                     [--rank RANK] [--radial-channels RADIAL_CHANNELS]
+                     [--cutoff CUTOFF] [--device {auto,cpu,cuda}]
+                     [--lambda-energy LAMBDA_ENERGY]
+                     [--lambda-force LAMBDA_FORCE]
+                     [--lambda-stress LAMBDA_STRESS]
+                     [--stress-per-batch STRESS_PER_BATCH]
+                     [--max-train MAX_TRAIN]
+                     [--max-steps-per-epoch MAX_STEPS_PER_EPOCH]
+                     [--patience PATIENCE] [--batch-size BATCH_SIZE]
+                     [--score-energy-scale SCORE_ENERGY_SCALE]
+                     [--score-force-scale SCORE_FORCE_SCALE]
+                     [--score-stress-scale SCORE_STRESS_SCALE]
+                     [--num-threads NUM_THREADS] [--no-shuffle]
+
+options:
+  -h, --help            show this help message and exit
+  --data DATA
+  --train TRAIN
+  --valid VALID
+  --test TEST
+  --split-dir SPLIT_DIR
+  --split-method {auto,sequential,random,stratified}
+  --train-ratio TRAIN_RATIO
+  --valid-ratio VALID_RATIO
+  --test-ratio TEST_RATIO
+  --seed SEED
+  --no-mattersim-tools
+  --out OUT
+  --epochs EPOCHS
+  --lr LR
+  --min-lr MIN_LR
+  --scheduler-patience SCHEDULER_PATIENCE
+  --scheduler-factor SCHEDULER_FACTOR
+  --hidden HIDDEN
+  --rank RANK
+  --radial-channels RADIAL_CHANNELS
+  --cutoff CUTOFF
+  --device {auto,cpu,cuda}
+  --lambda-energy LAMBDA_ENERGY
+  --lambda-force LAMBDA_FORCE
+  --lambda-stress LAMBDA_STRESS
+  --stress-per-batch STRESS_PER_BATCH
+                        number of stress-labelled structures sampled per
+                        optimizer batch
+  --max-train MAX_TRAIN
+  --max-steps-per-epoch MAX_STEPS_PER_EPOCH
+                        structures sampled per epoch; 0 uses all training
+                        structures
+  --patience PATIENCE
+  --batch-size BATCH_SIZE
+                        effective structures per optimizer update via gradient
+                        accumulation
+  --score-energy-scale SCORE_ENERGY_SCALE
+  --score-force-scale SCORE_FORCE_SCALE
+  --score-stress-scale SCORE_STRESS_SCALE
+  --num-threads NUM_THREADS
+  --no-shuffle

@@ -1,0 +1,24 @@
+{
+  "project": "APUF-Lite",
+  "version": "v0.6.4",
+  "python_tests": "PASS",
+  "python_test_count": 43,
+  "training_cli": "PASS",
+  "synthetic_training_smoke": "PASS",
+  "shell_syntax": "PASS",
+  "cpu_benchmark_smoke": "PASS",
+  "lean_compile": "NOT_RUN_NO_TOOLCHAIN",
+  "ase_io": "NOT_RUN_NO_ASE",
+  "mattersim_finetune": "NOT_RUN",
+  "shuffle": "deterministic_cycle_without_replacement",
+  "effective_batch_size_default": 32,
+  "stress_samples_per_optimizer_batch": 1,
+  "scheduler": "ReduceLROnPlateau",
+  "elemental_baseline": "least_squares_composition_fit",
+  "limitations": [
+    "Gradient accumulation is not vectorized GPU batching.",
+    "No CUDA throughput claim from CPU-only build environment.",
+    "Lean sources unchanged; local OneKey is authoritative.",
+    "ASE/extxyz I/O and MatterSim fine-tuning need user environment validation."
+  ]
+}

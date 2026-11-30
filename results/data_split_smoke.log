@@ -1,0 +1,58 @@
+Spreadsheet runtime warmup failed during python startup
+Traceback (most recent call last):
+  File "/tmp/tmp.QlpUkOUI9D/artifact_tool_v2-2.8.66/artifact_tool/patches/warm_spreadsheet_runtime_on_startup.py", line 26, in warm_spreadsheet_runtime_on_startup
+  File "/tmp/tmp.QlpUkOUI9D/artifact_tool_v2-2.8.66/artifact_tool/spreadsheet_warmup.py", line 785, in warm_spreadsheet_runtime
+  File "/tmp/tmp.QlpUkOUI9D/artifact_tool_v2-2.8.66/artifact_tool/spreadsheet_warmup.py", line 718, in _warm_feature_flows
+  File "/tmp/tmp.QlpUkOUI9D/artifact_tool_v2-2.8.66/artifact_tool/spreadsheet_warmup.py", line 509, in _warm_drawing_and_image_flows
+  File "/tmp/tmp.QlpUkOUI9D/artifact_tool_v2-2.8.66/artifact_tool/generated/interface/models.py", line 32861, in bring_to_front
+  File "/tmp/tmp.QlpUkOUI9D/artifact_tool_v2-2.8.66/artifact_tool/rpc/remote.py", line 764, in __call__
+  File "/tmp/tmp.QlpUkOUI9D/artifact_tool_v2-2.8.66/artifact_tool/rpc/client.py", line 175, in call
+artifact_tool.rpc.client.RemoteError: Element ordering requires an owning element collection.
+{
+  "source": "/mnt/data/APUF-Lite-v0.6.3-stage/APUF-Lite-v0.6.3/examples/Li.xyz",
+  "source_sha256": "39dac301c781a48b42f6ab8a9418a16a31af9f18187021ea8bd81042bbb3a79c",
+  "format": "extxyz",
+  "frames": 63,
+  "parse": {
+    "dropped_truncated_tail": {
+      "frame_index": 63,
+      "declared_atoms": 32,
+      "available_atoms": 3,
+      "line": 2143
+    },
+    "complete_frames": 63
+  },
+  "atom_count_min": 32,
+  "atom_count_max": 32,
+  "elements": [
+    "Li"
+  ],
+  "composition_groups": 1,
+  "composition_dominance": 1.0,
+  "energy_labels": 63,
+  "force_labels": 63,
+  "stress_labels": 63,
+  "all_frames_have_energy": true,
+  "all_frames_have_forces": true,
+  "split_method_requested": "auto",
+  "split_method_used": "sequential",
+  "seed": 42,
+  "ratios": [
+    0.8,
+    0.1,
+    0.1
+  ],
+  "units": {
+    "energy": "eV",
+    "positions": "Angstrom",
+    "forces": "eV/Angstrom",
+    "stress": "ASE extxyz stress units; expected eV/Angstrom^3"
+  },
+  "matter_sim": null,
+  "splits": {
+    "train": 51,
+    "valid": 6,
+    "test": 6
+  }
+}
+wrote=results/li_auto_split/train.extxyz,results/li_auto_split/valid.extxyz,results/li_auto_split/test.extxyz

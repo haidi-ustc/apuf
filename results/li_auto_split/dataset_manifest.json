@@ -1,0 +1,122 @@
+{
+  "source": "/mnt/data/APUF-Lite-v0.6.3-stage/APUF-Lite-v0.6.3/examples/Li.xyz",
+  "source_sha256": "39dac301c781a48b42f6ab8a9418a16a31af9f18187021ea8bd81042bbb3a79c",
+  "format": "extxyz",
+  "frames": 63,
+  "parse": {
+    "dropped_truncated_tail": {
+      "frame_index": 63,
+      "declared_atoms": 32,
+      "available_atoms": 3,
+      "line": 2143
+    },
+    "complete_frames": 63
+  },
+  "atom_count_min": 32,
+  "atom_count_max": 32,
+  "elements": [
+    "Li"
+  ],
+  "composition_groups": 1,
+  "composition_dominance": 1.0,
+  "energy_labels": 63,
+  "force_labels": 63,
+  "stress_labels": 63,
+  "all_frames_have_energy": true,
+  "all_frames_have_forces": true,
+  "split_method_requested": "auto",
+  "split_method_used": "sequential",
+  "seed": 42,
+  "ratios": [
+    0.8,
+    0.1,
+    0.1
+  ],
+  "splits": {
+    "train": {
+      "count": 51,
+      "indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50
+      ]
+    },
+    "valid": {
+      "count": 6,
+      "indices": [
+        51,
+        52,
+        53,
+        54,
+        55,
+        56
+      ]
+    },
+    "test": {
+      "count": 6,
+      "indices": [
+        57,
+        58,
+        59,
+        60,
+        61,
+        62
+      ]
+    }
+  },
+  "units": {
+    "energy": "eV",
+    "positions": "Angstrom",
+    "forces": "eV/Angstrom",
+    "stress": "ASE extxyz stress units; expected eV/Angstrom^3"
+  },
+  "matter_sim": null
+}
