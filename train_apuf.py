@@ -434,6 +434,7 @@ def main():
         "elemental_reference_energies_eV":elemental_reference,
         "max_steps_per_epoch":args.max_steps_per_epoch,
         "radial_scalars":bool(args.radial_scalars),
+        "parameters":int(sum(p.numel() for p in model.parameters() if p.requires_grad)),
         "code_version":code_version(),
         "optimizer_updates_per_epoch":int(np.ceil(steps_per_epoch/args.batch_size))
     }

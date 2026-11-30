@@ -2,7 +2,7 @@ import Lake
 open Lake DSL
 
 package «apuf-lite» where
-  version := v!"0.6.7"
+  version := v!"0.6.8"
 
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.19.0"

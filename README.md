@@ -1,4 +1,4 @@
-# APUF-Lite v0.6.7
+# APUF-Lite v0.6.8
 
 ## OneKey
 
@@ -26,6 +26,18 @@ python -u train_apuf.py \
   --out results/apuf_v064.pt \
   2>&1 | tee results/training_v064.log
 ```
+
+### Changes in v0.6.8
+
+- `benchmarks/compare_mattersim_scratch.py`: a size-matched M3Gnet
+  (75,593 parameters, no pretrained weights) trained from scratch with
+  MatterSim's own training loop. It uses the same split files and the same
+  structure budget as APUF (default 10 epochs x 1000 structures, batch 8).
+  It reports test E/F/S MAE, parameters, wall time and the constant-predictor
+  baseline. The script exits with status 3 if `mattersim` is not installed.
+  See `docs/MATTERSIM_COMPARISON.md` for the protocol and commands.
+- `train_apuf.py` records the trainable parameter count in
+  `training_timing.json`.
 
 ### Changes in v0.6.7
 
