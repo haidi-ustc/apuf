@@ -1,4 +1,4 @@
-# APUF-Lite v0.6.5
+# APUF-Lite v0.6.6
 
 ## OneKey
 
@@ -26,6 +26,16 @@ python -u train_apuf.py \
   --out results/apuf_v064.pt \
   2>&1 | tee results/training_v064.log
 ```
+
+### Changes in v0.6.6
+
+- New opt-in flag `--radial-scalars`: adds K per-atom Gaussian-shell
+  radial densities to the radial readout. It targets the measured capacity
+  plateau on single-element Li. Default off; with the flag off, results are
+  identical to v0.6.5. See `docs/CAPACITY_V066.md`.
+- Report energy MAE next to the constant-predictor baseline
+  (Li validation: 0.224 eV/atom).
+- `train_apuf.py` prints a `[MODEL]` line with the parameter count and the flag.
 
 ### Changes in v0.6.5
 

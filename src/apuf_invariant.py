@@ -13,7 +13,7 @@ from torch import nn
 class APUFInvariant(nn.Module):
     def __init__(
         self, max_z=118, hidden=64, rank=8, radial_channels=4,
-        cutoff=5.0, decay=2.0, image_range=1, alpha=0.25,
+        cutoff=5.0, decay=2.0, image_range=1, alpha=0.25, radial_scalars=False,
     ):
         super().__init__()
         if rank < 1 or hidden < rank or radial_channels < 1:
@@ -22,6 +22,10 @@ class APUFInvariant(nn.Module):
         self.radial_channels=int(radial_channels)
         self.cutoff=float(cutoff); self.decay=float(decay)
         self.image_range=int(image_range); self.alpha=float(alpha)
+        # Opt-in (v0.6.6): append K per-atom radial densities
+        # d[n,k] = sum_{j,s} g_k(r) * fc(r) to the radial readout input.
+        # Off reproduces v0.6.5 exactly (same parameters, init and numerics).
+        self.radial_scalars=bool(radial_scalars)
 
         self.element=nn.Embedding(max_z+1,hidden)
         # Learnable per-element reference energy; initialized from training
@@ -35,7 +39,8 @@ class APUFInvariant(nn.Module):
 
         # Radial invariant branch.
         self.radial_readout=nn.Sequential(
-            nn.Linear(hidden+rank,hidden),nn.SiLU(),nn.Linear(hidden,1)
+            nn.Linear(hidden+rank+(radial_channels if self.radial_scalars else 0),hidden),
+            nn.SiLU(),nn.Linear(hidden,1)
         )
         # Angular branch: K weighted vector moments -> KxK Gram invariants.
         self.angular_coeff=nn.Embedding(max_z+1,radial_channels)
@@ -98,7 +103,16 @@ class APUFInvariant(nn.Module):
         base=self.element(z)
         mod=torch.einsum("ndr,nr->nd",self.low_rank[z],torch.tanh(env))
         h=base+self.alpha*mod
-        e_rad=self.radial_readout(torch.cat([h,env],dim=-1)).squeeze(-1)
+        if self.radial_scalars:
+            # Single-element data collapses env to one fixed-shape density per
+            # atom (env = pair_weight @ b_Z is rank 1). K Gaussian-shell
+            # densities give the readout K independent radial shapes.
+            gauss=self._gaussian_basis(dist,pos.dtype)
+            density=(gauss*(inside.to(pos.dtype)*cutoff_env).unsqueeze(-1)).sum(dim=(1,2))
+            e_rad=self.radial_readout(torch.cat([h,env,density],dim=-1)).squeeze(-1)
+        else:
+            gauss=None
+            e_rad=self.radial_readout(torch.cat([h,env],dim=-1)).squeeze(-1)
 
         # O(3)-invariant angular branch. For each radial channel, aggregate
         # weighted unit directions; the Gram matrix removes orientation.
@@ -108,17 +122,22 @@ class APUFInvariant(nn.Module):
         # one fewer pair-sized tensor in forward/backward/double-backward).
         safe_dist=dist.clamp_min(1e-8)
         pair_scale=inside.to(pos.dtype)*cutoff_env/safe_dist
-        centers=(torch.arange(self.radial_channels,device=pos.device,dtype=pos.dtype)+1.0)
-        centers=centers/(self.radial_channels+1.0)*self.cutoff
-        widths=self.cutoff/(self.radial_channels+1.0)
-        radial_basis=torch.exp(-((dist.unsqueeze(-1)-centers)**2)/(2.0*widths**2))
-        radial_basis=radial_basis*pair_scale.unsqueeze(-1)
+        if gauss is None:
+            gauss=self._gaussian_basis(dist,pos.dtype)
+        radial_basis=gauss*pair_scale.unsqueeze(-1)
         coeff=torch.sigmoid(self.angular_coeff(z)) # [N,K]
         weighted=radial_basis*coeff[:,None,None,:]
         moments=torch.einsum("njsk,njsd->nkd",weighted,dr)
         gram=torch.einsum("nkd,nld->nkl",moments,moments)
         e_ang=self.angular_readout(gram.reshape(n,-1)).squeeze(-1)
         return (e_rad+e_ang+self.atomic_energy[z]).sum()
+
+    def _gaussian_basis(self, dist, dtype):
+        """Gaussian shells g_k(r), k=1..K, centred on k*rc/(K+1). Shape [N,N,S,K]."""
+        centers=(torch.arange(self.radial_channels,device=dist.device,dtype=dtype)+1.0)
+        centers=centers/(self.radial_channels+1.0)*self.cutoff
+        widths=self.cutoff/(self.radial_channels+1.0)
+        return torch.exp(-((dist.unsqueeze(-1)-centers)**2)/(2.0*widths**2))
 
 
 def energy_force_stress(model, atomic_numbers, positions, cell, create_graph=True, pbc=None, compute_stress=True, image_shifts=None):

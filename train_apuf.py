@@ -173,6 +173,8 @@ def main():
     ap.add_argument("--rank",type=int,default=8)
     ap.add_argument("--radial-channels",type=int,default=4)
     ap.add_argument("--cutoff",type=float,default=5.0)
+    ap.add_argument("--radial-scalars",action="store_true",
+                    help="append K per-atom Gaussian radial densities to the radial readout (v0.6.6, default off)")
     ap.add_argument("--device",default="auto",choices=["auto","cpu","cuda"])
     ap.add_argument("--lambda-energy",type=float,default=1.0)
     ap.add_argument("--lambda-force",type=float,default=10.0)
@@ -247,7 +249,11 @@ def main():
 
     max_z=max(int(a.numbers.max()) for a in train+valid+test)
     model=APUFInvariant(max_z=max(118,max_z),hidden=args.hidden,rank=args.rank,
-                        radial_channels=args.radial_channels,cutoff=args.cutoff).to(device=device,dtype=torch.float32)
+                        radial_channels=args.radial_channels,cutoff=args.cutoff,
+                        radial_scalars=args.radial_scalars).to(device=device,dtype=torch.float32)
+    print(f"[MODEL] parameters={sum(p.numel() for p in model.parameters())} hidden={args.hidden} "
+          f"rank={args.rank} radial_channels={args.radial_channels} cutoff={args.cutoff} "
+          f"radial_scalars={args.radial_scalars}",flush=True)
     elemental_reference=fit_elemental_reference(model,train,device)
     print("[ENERGY_BASELINE] "+json.dumps(elemental_reference,ensure_ascii=False),flush=True)
     opt=torch.optim.AdamW(model.parameters(),lr=args.lr)
@@ -379,7 +385,8 @@ def main():
             rec["best_checkpoint_saved"]=True
             torch.save({"state_dict":model.state_dict(),"config":{
                 "max_z":model.max_z,"hidden":args.hidden,"rank":args.rank,
-                "radial_channels":args.radial_channels,"cutoff":args.cutoff},
+                "radial_channels":args.radial_channels,"cutoff":args.cutoff,
+                "radial_scalars":bool(args.radial_scalars)},
                 "history":epoch_rows+[rec],"best_epoch":best_epoch},out)
         else:
             stale+=1
@@ -415,6 +422,7 @@ def main():
         "effective_batch_size":args.batch_size,"stress_per_batch":args.stress_per_batch,
         "elemental_reference_energies_eV":elemental_reference,
         "max_steps_per_epoch":args.max_steps_per_epoch,
+        "radial_scalars":bool(args.radial_scalars),
         "optimizer_updates_per_epoch":int(np.ceil(steps_per_epoch/args.batch_size))
     }
     summary_path.write_text(json.dumps(summary,indent=2),encoding="utf-8")
