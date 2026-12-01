@@ -5,7 +5,7 @@
     "VERSION": "0.7.2",
     "manifest_path": "reports/v072_source_manifest.md5",
     "manifest": "The driver compared 135 shared paths. MD5 matched for 134 files. That host also had results-1/, a copy of its build logs. The deliberate packaging difference is examples/Li.xyz: 32 frames here, the full Li trajectory in the source package.",
-    "identity_basis": "Content comparison with the archived source package. The archive host had no Git repository. The file comparison cannot establish an archive-host commit. The MD5 entries for train_apuf.py and CHANGELOG.md match the blobs at 11458bc and differ from those at the baseline tag."
+    "identity_basis": "Content comparison with the archived source package. The archive host had no Git repository. The file comparison cannot establish an archive-host commit. The manifest records archive-side MD5s. Of its 135 paths, 97 have blobs at the baseline tag. Only examples/Li.xyz differs there. Checking the other 38 requires the external files, including run logs, reference archives, the checkpoint and split files. The archive digests for train_apuf.py, CHANGELOG.md and .gitignore match the tag. The trainer and changelog changed at 11458bc, and .gitignore changed at ff49612."
   },
   "checkpoint": {
     "path": "results/three_model_common_v072/apuf/apuf.pt",
@@ -58,7 +58,7 @@
     "initial_lr": 0.0005, "gradient_clip": 1.0, "tf32": "off",
     "selection": "first minimum normalized validation E/F/S score"
   },
-  "status_basis": "Driver measurements at 11458bc, including 105 passing tests. exact_environment_lock refers to archived training.",
+  "status_basis": "Clean-tree reproduction at ff49612, output committed in a761688. The 105-test suite passed at 11458bc. exact_environment_lock refers to archived training.",
   "status": {
     "source_identity_driver": "PASS",
     "archived_checkpoint_load_driver": "PASS",
