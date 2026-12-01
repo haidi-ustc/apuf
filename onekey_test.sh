@@ -26,7 +26,7 @@ fi
 
 DATA_SPLIT_STATUS="NOT_RUN"
 if [ -x "$PYTHON" ]; then
-  if "$PYTHON" prepare_dataset.py --input examples/Li.xyz --out-dir results/li_auto_split --split-method auto --seed 42 --no-mattersim-tools > results/data_split_smoke.log 2>&1; then
+  if "$PYTHON" tools/prepare_dataset.py --input examples/Li.xyz --out-dir results/li_auto_split --split-method auto --seed 42 --no-mattersim-tools > results/data_split_smoke.log 2>&1; then
     DATA_SPLIT_STATUS="PASS"
   else
     DATA_SPLIT_STATUS="FAIL"
@@ -152,10 +152,10 @@ if grep -R -nE '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' APUF APUF.lean;
 fi
 
 END="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-cat > results/feedback-v0.6.8.json <<EOF
+cat > results/feedback-v0.6.9.json <<EOF
 {
   "project": "APUF-Lite",
-  "version": "v0.6.8",
+  "version": "v0.6.9",
   "hypothesis": "APUF-Invariant: radial LECER plus angular Gram invariants with scalar energy output",
   "started_utc": "$START",
   "finished_utc": "$END",
@@ -181,8 +181,8 @@ cat > results/feedback-v0.6.8.json <<EOF
 }
 EOF
 
-cat > results/feedback-v0.6.8.md <<EOF
-# APUF-Lite v0.6.8 test feedback
+cat > results/feedback-v0.6.9.md <<EOF
+# APUF-Lite v0.6.9 test feedback
 
 - Started (UTC): $START
 - Finished (UTC): $END
@@ -261,10 +261,10 @@ python3 - <<'PY'
 from pathlib import Path
 import zipfile
 root = Path(".")
-out = root / "results" / "APUF-Lite-v0.6.8-feedback.zip"
+out = root / "results" / "APUF-Lite-v0.6.9-feedback.zip"
 include = [
-    "results/feedback-v0.6.8.md",
-    "results/feedback-v0.6.8.json",
+    "results/feedback-v0.6.9.md",
+    "results/feedback-v0.6.9.json",
     "results/python_test.log",
     "results/data_split_smoke.log",
     "results/li_auto_split/dataset_manifest.json",
@@ -278,10 +278,10 @@ include = [
     "results/benchmark_stderr.log",
     "results/gpu_diagnostics.log",
     "README.md",
-    "APUFLite.lean",
-    "APUFLite/Basic.lean",
+    "lean-legacy/APUFLite.lean",
+    "lean-legacy/APUFLite/Basic.lean",
     "docs/FORCE_STRESS_TRAINING.md",
-    "docs/LECER_V03_MATHEMATICS.md",
+    "docs/archive/LECER_V03_MATHEMATICS.md",
     "src/torch_lecer.py",
     "tests/test_torch_training.py",
     "tests/test_low_rank_tools.py",
@@ -299,42 +299,62 @@ include = [
     "APUF/Physics/DerivativeContract.lean",
     "APUF/Physics/ObservableBounds.lean",
     "APUF/Complexity/LowRankBounds.lean",
-    "docs/APUF_THEORY_V04.md",
-    "docs/APUF_THEORY_V05.md",
-    "docs/APUF_THEORY_V05_2.md",
-    "docs/APUF_THEORY_V05_1.md",
-    "docs/LECER_APPROXIMATION_BOUNDS_V048.md",
-    "setup_apuf_lean_cache.sh",
+    "docs/archive/APUF_THEORY_V04.md",
+    "docs/archive/APUF_THEORY_V05.md",
+    "docs/archive/APUF_THEORY_V05_2.md",
+    "docs/archive/APUF_THEORY_V05_1.md",
+    "docs/archive/LECER_APPROXIMATION_BOUNDS_V048.md",
+    "scripts/setup_apuf_lean_cache.sh",
 
     "src/apuf_invariant.py",
     "src/data_pipeline.py",
-    "prepare_dataset.py",
+    "tools/prepare_dataset.py",
     "tests/test_data_pipeline.py",
     "examples/Li.xyz",
     "tests/test_apuf_invariant.py",
     "train_apuf.py",
-    "compare_mattersim.py",
+    "tools/compare_mattersim.py",
     "benchmarks/benchmark_apuf_invariant.py",
     "APUF/Geometry/AngularInvariant.lean",
     "docs/APUF_INVARIANT_V06.md",
     "docs/DATA_PIPELINE_MATTERSIM_V061.md",
-    "docs/TRAINING_PERFORMANCE_V062.md",
+    "docs/archive/TRAINING_PERFORMANCE_V062.md",
     "references/MATTERSIM_SOURCE.txt",
-    "setup_apuf_benchmark_env.sh",
-    "patch_mattersim_source.py",
-    "finetune_mattersim.sh",
+    "scripts/setup_apuf_benchmark_env.sh",
+    "tools/patch_mattersim_source.py",
+    "scripts/finetune_mattersim.sh",
     "results/apuf_invariant_benchmark.log",
     "results/apuf_invariant_benchmark_stderr.log",
     "requirements-apuf-data.txt",
     "results/train_cli_help.log",
-    "install_apuf.sh",
+    "scripts/install_apuf.sh",
     "results/training_timing.json",
     "results/mattersim_finetune/finetune.log",
     "results/mattersim_finetune/timing.json",
     "results/apuf_invariant.pt.training.jsonl",
     "results/apuf_invariant.pt.training.csv",
-    "docs/TRAINING_PERFORMANCE_V063.md",
+    "docs/archive/TRAINING_PERFORMANCE_V063.md",
     "tests/test_training_sampler.py",
     "docs/TRAINING_OPTIMIZATION_V064.md",
     "tests/test_elemental_baseline.py",
 ]
+
+missing = []
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+    for rel in include:
+        p = root / rel
+        if p.is_file():
+            zf.write(p, rel)
+        else:
+            missing.append(rel)
+print(f"[feedback zip] {out} ({out.stat().st_size} bytes), {len(include) - len(missing)} files")
+if missing:
+    print(f"[feedback zip] {len(missing)} entries were not produced by this run:")
+    for rel in missing:
+        print(f"  - {rel}")
+PY
+
+echo
+echo "Results in results/ ; feedback zip: results/APUF-Lite-v0.6.9-feedback.zip"
+echo "PY=$PY_STATUS TRAIN_CLI=$TRAIN_CLI_STATUS LEAN=$LEAN_STATUS DATA_SPLIT=$DATA_SPLIT_STATUS"
+exit 0

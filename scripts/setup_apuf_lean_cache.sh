@@ -22,7 +22,7 @@ fi
 
 if [ "$MODE" = "offline" ]; then
   echo "Central cache is not initialized. No download attempted." >&2
-  echo "Run 'bash setup_apuf_lean_cache.sh online' once when network is available." >&2
+  echo "Run 'bash scripts/setup_apuf_lean_cache.sh online' once when network is available." >&2
   exit 3
 fi
 

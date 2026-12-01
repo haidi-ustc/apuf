@@ -9,7 +9,7 @@ Script: `benchmarks/compare_mattersim_scratch.py` (added in v0.6.8).
   bundled `references/mattersim-source.tar.gz` contains source only.
 - **Same data.** Both models read the same `train.extxyz`, `valid.extxyz` and
   `test.extxyz` files (the split produced by `train_apuf.py --data ...`
-  / `prepare_dataset.py`). Labels: total energy (eV), forces (eV/A), stress
+  / `tools/prepare_dataset.py`). Labels: total energy (eV), forces (eV/A), stress
   (eV/A^3, ASE sign). The MatterSim script fails loudly on any frame without
   all three labels.
 - **Same structure budget.** The default is 10 epochs x 1000 structures with

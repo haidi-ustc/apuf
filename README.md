@@ -1,103 +1,95 @@
-# APUF-Lite v0.6.8
+# APUF-Lite v0.6.9
 
-## OneKey
+A small, invariant machine-learned interatomic potential (MLIP) for a single-element PES,
+with a Lean 4 theory layer and a reproducible benchmark/training harness.
 
-```bash
-cd ~/dev/pes/APUF-Lite-v0.6.4
-bash onekey_test.sh
+- Python model: `src/apuf_invariant.py` — permutation/rotation/translation-invariant energy
+  model with radial + angular invariants, per-atom scalar readout, `76k` trainable parameters
+  by default.
+- Lean 4 theory: `APUF/` (10 modules) + `APUF.lean`, built by Lake against mathlib v4.19.0.
+- Training entry point: `train_apuf.py` (energy + forces + stress).
+- Tests: 57 unittest cases in `tests/`, plus Lean typechecking of every module.
+
+## Layout
+
+```
+APUF/               Lean 4 theory modules (Lake library `APUF`)
+APUF.lean           theory root, imports all modules
+lakefile.lean       Lake package definition (version must match VERSION)
+lean-toolchain      Lean toolchain pin (leanprover/lean4:v4.19.0)
+src/                model, data pipeline, stress convention, low-rank and LECER helpers
+tests/              unit tests (model, data, stress, sampler, training)
+benchmarks/         APUF-invariant, LECER and MatterSim-comparison benchmarks
+train_apuf.py       training entry point
+tools/              dataset preparation, MatterSim comparison, source patching helpers
+scripts/            install / environment / Lean-cache / onekey (PowerShell) scripts
+docs/               current design and measurement notes (see docs/README.md)
+docs/archive/       superseded design notes, kept for provenance
+lean-legacy/        pre-0.5 `APUFLite` Lean scratch files, not built by Lake
+results/            generated outputs (see results/README.md); archive/ holds old runs
+references/         MatterSim source snapshot used by the benchmark documentation
+examples/           small sample dataset (Li.xyz, 63 frames)
+onekey_test.sh      PES acceptance script: tests + Lean + benchmarks + feedback zip
 ```
 
-## Recommended training command
+## Install
 
 ```bash
-source ~/dev/pes/.venv/bin/activate
-cd ~/dev/pes/APUF-Lite-v0.6.4
+# project-local virtualenv (the PES layout expects it at the pes root)
+bash scripts/install_apuf.sh            # or: bash scripts/install_apuf.sh cuda
+source ../.venv/bin/activate
+```
 
+Lean needs elan and a warm mathlib cache:
+
+```bash
+bash scripts/setup_lean_once.sh
+bash scripts/setup_apuf_lean_cache.sh online   # once, with network
+bash scripts/setup_apuf_lean_cache.sh          # offline afterwards
+```
+
+## Train
+
+```bash
 python -u train_apuf.py \
-  --data examples/Li.xyz \
-  --split-dir data/auto_split \
-  --epochs 40 \
-  --max-steps-per-epoch 1500 \
-  --batch-size 32 \
-  --stress-per-batch 1 \
-  --lr 5e-4 \
-  --device cuda \
-  --seed 42 \
-  --out results/apuf_v064.pt \
-  2>&1 | tee results/training_v064.log
+  --data data/Li.xyz --split-dir results/auto_split \
+  --epochs 40 --max-steps-per-epoch 1500 \
+  --batch-size 8 --stress-per-batch 1 \
+  --lr 5e-4 --device cuda --seed 42 \
+  --out results/apuf_v069.pt
 ```
 
-### Changes in v0.6.8
+`radial_scalars` is on by default (v0.6.7+); `--no-radial-scalars` reproduces the v0.6.5
+model. `--max-steps-per-epoch 0` visits every training structure in each epoch.
 
-- `benchmarks/compare_mattersim_scratch.py`: a size-matched M3Gnet
-  (75,593 parameters, no pretrained weights) trained from scratch with
-  MatterSim's own training loop. It uses the same split files and the same
-  structure budget as APUF (default 10 epochs x 1000 structures, batch 8).
-  It reports test E/F/S MAE, parameters, wall time and the constant-predictor
-  baseline. The script exits with status 3 if `mattersim` is not installed.
-  See `docs/MATTERSIM_COMPARISON.md` for the protocol and commands.
-- `train_apuf.py` records the trainable parameter count in
-  `training_timing.json`.
+## Measure
 
-### Changes in v0.6.7
+```bash
+bash onekey_test.sh                                    # full acceptance run (writes results/)
+python benchmarks/benchmark_apuf_invariant.py --help    # phase costs, atoms/s
+python -m src.stress_convention data/Li.xyz             # dataset sign/units audit
+python tools/compare_mattersim.py --help                # pretrained MatterSim baseline
+python benchmarks/compare_mattersim_scratch.py --help   # size-matched scratch comparison
+```
 
-- `radial_scalars` is now **on by default** (constructor and `train_apuf.py`).
-  Use `--no-radial-scalars` to reproduce the v0.6.5 model exactly. Every
-  checkpoint records the mode (`config["radial_scalars"]`) and `code_version`.
-  Load checkpoints with `model_from_config` so pre-v0.6.6 checkpoints
-  rebuild flag-off.
-- Measured on Li. Same split, seed 42, same budget: 10 epochs x 1000
-  structures, batch 8, default loss weights. Constant-predictor baseline:
-  0.224 eV/atom on validation.
+## Measured accuracy
 
-  | radial_scalars | E MAE eV/atom (/ baseline) | F MAE eV/A | S MAE eV/A^3 |
-  |---|---|---|---|
-  | off, epoch-7 reference of a batch-32 run | 0.116 (0.52) | 0.060 | 0.022 |
-  | off (run E3, matched control) | 0.1067 (0.48) | 0.0527 | 0.0209 |
-  | **on** | **0.0282 (0.13)** | **0.0306** | **0.0069** |
+Li dataset (32-atom frames), sequential split 6008/751/750, seed 42, test split MAE.
+Full protocol and per-run notes: `docs/MODEL_COMPARISON.md`.
 
-  Single seed, still improving at epoch 10. Full table in
-  `docs/CAPACITY_V066.md`.
-- The benchmark builds the default (flag-on) model; use
-  `--no-radial-scalars` to reproduce pre-v0.6.7 benchmark numbers.
+| model | params | structures seen | E (eV/atom) | F (eV/Å) | S (eV/Å³) |
+|---|---|---|---|---|---|
+| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 |
+| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 |
+| MatterSim M3Gnet, from scratch | 75,593 | 60,000 | 0.00592 | 0.01648 | 0.000452 |
+| MatterSim M3Gnet, from scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000780 |
+| constant predictor | — | — | 0.2299 | — | — |
 
-### Changes in v0.6.6
+The v0.6.5 model without radial scalars reached 0.1067 eV/atom at the same 10k budget, and
+0.090 eV/atom training RMSE was the ceiling on a 256-frame overfit probe — the capacity
+argument behind `--radial-scalars` is in `docs/CAPACITY_V066.md`.
 
-- New opt-in flag `--radial-scalars`: adds K per-atom Gaussian-shell
-  radial densities to the radial readout. It targets the measured capacity
-  plateau on single-element Li. Default off; with the flag off, results are
-  identical to v0.6.5. See `docs/CAPACITY_V066.md`.
-- Report energy MAE next to the constant-predictor baseline
-  (Li validation: 0.224 eV/atom).
-- `train_apuf.py` prints a `[MODEL]` line with the parameter count and the flag.
+## Versioning
 
-### Changes in v0.6.5
-
-- Stress convention made explicit and tested: model stress is
-  `(1/V) dE/d eps` in eV/A^3, tensile positive, the same as ASE/extxyz labels
-  (see `docs/FORCE_STRESS_TRAINING.md`, `tests/test_stress_convention.py`).
-  Check a dataset with `python -m src.stress_convention DATA.extxyz`.
-- `benchmarks/benchmark_apuf_invariant.py` adds a per-phase breakdown
-  (inference vs `create_graph` training, with/without stress, optimizer) and a
-  per-update cost model; the legacy summary lines are unchanged.
-- Angular branch folds `1/|r|` into the pair weight (same function, fewer
-  pair-sized intermediates). See `docs/PROFILING_V065.md`.
-- Version strings aligned: `VERSION`, this README and `lakefile.lean`.
-
-### Main changes (v0.6.4)
-
-- Deterministic shuffled-cycle sampling without replacement until all train
-  structures have been visited.
-- Effective batch default 32 (gradient accumulation), giving about 47
-  optimizer updates per 1500-structure epoch.
-- One stress-labelled structure per optimizer batch by default.
-- AdamW + ReduceLROnPlateau; normalized multi-task validation score selects
-  one best checkpoint.
-- Tensor/label caching and precomputed periodic image shifts.
-- Device, CUDA build, GPU name, peak allocated/reserved memory, epoch time,
-  validation time and throughput in logs.
-
-For full data coverage in every epoch use `--max-steps-per-epoch 0`.
-For stronger stress supervision use `--stress-per-batch 2`.
-This version still processes structures sequentially; it is not true
-vectorized multi-structure GPU batching.
+`VERSION`, the first line of this README and `lakefile.lean` must agree. Change history is in
+`CHANGELOG.md`; per-version measurement notes live in `docs/`.

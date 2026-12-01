@@ -15,7 +15,7 @@ if ((Test-Path (Join-Path $Cache ".lake/packages/mathlib")) -and (Test-Path (Joi
     exit 0
 }
 if ($Mode -eq "offline") {
-    throw "Central cache not initialized. Run setup_apuf_lean_cache.ps1 online once."
+    throw "Central cache not initialized. Run scripts/setup_apuf_lean_cache.ps1 online once."
 }
 Copy-Item (Join-Path $Project "lean-toolchain") $Cache -Force
 Copy-Item (Join-Path $Project "lakefile.lean") $Cache -Force

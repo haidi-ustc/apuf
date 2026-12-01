@@ -89,7 +89,7 @@ The angular branch, including the v0.6.5 `1/|r|` fold, is unchanged.
   `code_version` (the VERSION string) is stored at the checkpoint's top level.
   Rebuild models with `src.apuf_invariant.model_from_config(config)`: a config
   without the key comes from before v0.6.6 and means off, even though the
-  constructor default is now on. `compare_mattersim.py` uses this helper.
+  constructor default is now on. `tools/compare_mattersim.py` uses this helper.
   `train_apuf.py` prints a `[MODEL]` line with the actual parameter count and
   flag.
 - Flag-on tests cover rotation, translation and permutation invariance, and

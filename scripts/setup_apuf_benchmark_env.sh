@@ -16,7 +16,7 @@ if [ ! -f "$SRC/pyproject.toml" ]; then
   tar -xzf "$PROJECT/references/mattersim-source.tar.gz" --strip-components=1 -C "$SRC"
 fi
 
-python3 "$PROJECT/patch_mattersim_source.py" --source "$SRC"
+python3 "$PROJECT/tools/patch_mattersim_source.py" --source "$SRC"
 
 if [ ! -x "$ENV/bin/python" ]; then
   python3 -m venv "$ENV"

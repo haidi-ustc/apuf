@@ -24,12 +24,12 @@ if [ ! -x "$ENV/bin/python" ]; then
   exit 2
 fi
 if [ ! -f "$DATA_DIR/train.extxyz" ] || [ ! -f "$DATA_DIR/valid.extxyz" ]; then
-  echo "[ERROR] Train/valid splits missing. Run prepare_dataset.py first." >&2
+  echo "[ERROR] Train/valid splits missing. Run tools/prepare_dataset.py first." >&2
   exit 3
 fi
 source "$ENV/bin/activate"
 mkdir -p "$OUT"
-python "$PROJECT/patch_mattersim_source.py" --source "$SRC"
+python "$PROJECT/tools/patch_mattersim_source.py" --source "$SRC"
 cd "$SRC"
 
 LOG="$OUT/finetune.log"
