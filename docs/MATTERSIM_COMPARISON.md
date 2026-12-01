@@ -4,9 +4,10 @@ Script: `benchmarks/compare_mattersim_scratch.py` (added in v0.6.8).
 
 ## Protocol
 
-- **No pretrained weights.** M3Gnet is freshly initialised from MatterSim's
-  own model class. No MatterSim checkpoint is downloaded or loaded; the
-  bundled `references/mattersim-source.tar.gz` contains source only.
+- **No pretrained weights.** M3Gnet is freshly initialised from MatterSim's own model class. No
+  MatterSim checkpoint is downloaded or loaded. The upstream source archive is not bundled with
+  this release; the benchmark runs against the installed `mattersim` package (1.1.0), and
+  `scripts/setup_apuf_benchmark_env.sh` explains how to supply the source if you need it.
 - **Same data.** Both models read the same `train.extxyz`, `valid.extxyz` and
   `test.extxyz` files (the split produced by `train_apuf.py --data ...`
   / `tools/prepare_dataset.py`). Labels: total energy (eV), forces (eV/A), stress

@@ -28,7 +28,6 @@ tools/              dataset preparation, MatterSim comparison, source patching h
 scripts/            install / benchmark-environment / PowerShell acceptance scripts
 docs/               design notes, measurements and the v0.6.9 test report
 results/            generated outputs (see results/README.md)
-references/         MatterSim source snapshot used by the benchmark documentation
 examples/           small sample dataset (Li.xyz, 63 frames)
 onekey_test.sh      PES acceptance script: tests + Lean + benchmarks + feedback zip
 ```

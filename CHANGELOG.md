@@ -5,8 +5,12 @@
 - Layout split by role: `tools/` (dataset preparation, MatterSim comparison, source patch),
   `scripts/` (install, benchmark environment, PowerShell acceptance) and `proof/` (all Lean:
   `APUF/`, `APUF.lean`, `lakefile.lean`, `lean-toolchain` and the elan/cache helpers).
-- `proof/setup_apuf_lean_cache.sh|ps1` no longer hardcode a version directory (they pointed at
-  `APUF-Lite-v0.6.1`/`v0.6.4`, so the cache bootstrap failed on any later release).
+- `proof/setup_apuf_lean_cache.sh|ps1` and `scripts/setup_apuf_benchmark_env.sh` /
+  `scripts/finetune_mattersim.sh` no longer hardcode a version directory (they pointed at
+  `APUF-Lite-v0.6.1`/`v0.6.4`, so they failed on any later release).
+- The bundled MatterSim source archive (`references/mattersim-source.tar.gz`) is gone from the
+  tree; the benchmark runs against the installed `mattersim` package and the setup script now
+  fails with an explicit message instead of a tar error when the archive is absent.
 - Legacy material leaves the project tree entirely: the pre-0.5 `APUFLite` proofs, the
   superseded design notes and the pre-0.6.5 run artifacts now live outside the repository as
   `old/APUF-Lite-legacy-0.6.9/{lean-legacy,docs-archive,results-archive}`, still reachable in

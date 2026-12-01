@@ -1,19 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$HERE/VERSION" ] && [ -d "$HERE/references" ]; then
+if [ -f "$HERE/VERSION" ]; then
   PROJECT="$HERE"
   PES_ROOT="$(cd "$HERE/.." && pwd)"
 else
   PES_ROOT="$HERE"
-  PROJECT="$PES_ROOT/APUF-Lite-v0.6.4"
+  PROJECT=""
+  for d in "$PES_ROOT"/APUF-Lite-v*/; do
+    if [ -f "$d/VERSION" ]; then PROJECT="$(cd "$d" && pwd)"; break; fi
+  done
+  [ -n "$PROJECT" ] || { echo "Cannot locate an APUF-Lite-v* project next to this script." >&2; exit 2; }
 fi
 ENV="$PES_ROOT/.venv-apuf-bench"
 SRC="$PROJECT/references/mattersim-source"
 
 mkdir -p "$SRC"
 if [ ! -f "$SRC/pyproject.toml" ]; then
-  tar -xzf "$PROJECT/references/mattersim-source.tar.gz" --strip-components=1 -C "$SRC"
+  if [ -f "$PROJECT/references/mattersim-source.tar.gz" ]; then
+    tar -xzf "$PROJECT/references/mattersim-source.tar.gz" --strip-components=1 -C "$SRC"
+  else
+    echo "[ERROR] references/mattersim-source.tar.gz is not bundled in this release." >&2
+    echo "        Either drop the MatterSim source archive there, or install mattersim from PyPI" >&2
+    echo "        into $ENV and skip this script." >&2
+    exit 3
+  fi
 fi
 
 python3 "$PROJECT/tools/patch_mattersim_source.py" --source "$SRC"

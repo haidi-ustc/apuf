@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$HERE/VERSION" ] && [ -d "$HERE/references" ]; then
+if [ -f "$HERE/VERSION" ]; then
   PROJECT="$HERE"
   PES_ROOT="$(cd "$HERE/.." && pwd)"
 else
   PES_ROOT="$HERE"
-  PROJECT="$PES_ROOT/APUF-Lite-v0.6.4"
+  PROJECT=""
+  for d in "$PES_ROOT"/APUF-Lite-v*/; do
+    if [ -f "$d/VERSION" ]; then PROJECT="$(cd "$d" && pwd)"; break; fi
+  done
+  [ -n "$PROJECT" ] || { echo "Cannot locate an APUF-Lite-v* project next to this script." >&2; exit 2; }
 fi
 ENV="$PES_ROOT/.venv-apuf-bench"
 SRC="$PROJECT/references/mattersim-source"
+if [ ! -f "$SRC/pyproject.toml" ]; then
+  echo "[ERROR] MatterSim source not found at $SRC. Run scripts/setup_apuf_benchmark_env.sh first" >&2
+  echo "        (it needs references/mattersim-source.tar.gz, which this release does not bundle)." >&2
+  exit 3
+fi
 DATA_DIR="${1:-$PROJECT/data/auto_split}"
 OUT="$PROJECT/results/mattersim_finetune"
 EPOCHS="${EPOCHS:-50}"
