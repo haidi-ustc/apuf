@@ -1,1 +1,0 @@
-Package-build environment has CPU-only PyTorch; no RTX 4090/CUDA throughput claim is made. V0.6.4 training now prints device, CUDA build, GPU name, allocated and reserved peak memory on CUDA hosts.

@@ -17,7 +17,7 @@ if [ -x "$PYTHON" ]; then
     PY_STATUS="FAIL"
   fi
 else
-  echo "Shared pes/.venv not found. Run install_apuf.sh from the project or pes folder." > results/python_test.log
+  echo "Shared pes/.venv not found. Run scripts/install_apuf.sh from the project (or set APUF_PYTHON)." > results/python_test.log
   PY_STATUS="FAIL"
 fi
 if [ -x "$PYTHON" ]; then
@@ -62,7 +62,9 @@ if command -v lake >/dev/null 2>&1 && command -v lean >/dev/null 2>&1; then
   # This is the only branch that downloads dependencies; it runs only when absent.
   if [ ! -d "$CENTRAL_LEAN_CACHE/.lake/packages/mathlib" ] || [ ! -f "$CENTRAL_LEAN_CACHE/lake-manifest.json" ]; then
     echo "[CACHE] Central cache missing; initializing isolated APUF cache once." >> results/lean_cache.log
-    if bash "$PES_ROOT/setup_apuf_lean_cache.sh" online >> results/lean_cache.log 2>&1; then
+    LEAN_SETUP="$PES_ROOT/setup_apuf_lean_cache.sh"
+    [ -f "$LEAN_SETUP" ] || LEAN_SETUP="$ROOT/scripts/setup_apuf_lean_cache.sh"
+    if bash "$LEAN_SETUP" online >> results/lean_cache.log 2>&1; then
       LEAN_CACHE_STATUS="CENTRAL_CACHE_INITIALIZED"
     else
       LEAN_CACHE_STATUS="INITIALIZATION_FAILED"
@@ -278,10 +280,7 @@ include = [
     "results/benchmark_stderr.log",
     "results/gpu_diagnostics.log",
     "README.md",
-    "lean-legacy/APUFLite.lean",
-    "lean-legacy/APUFLite/Basic.lean",
     "docs/FORCE_STRESS_TRAINING.md",
-    "docs/archive/LECER_V03_MATHEMATICS.md",
     "src/torch_lecer.py",
     "tests/test_torch_training.py",
     "tests/test_low_rank_tools.py",
@@ -299,11 +298,6 @@ include = [
     "APUF/Physics/DerivativeContract.lean",
     "APUF/Physics/ObservableBounds.lean",
     "APUF/Complexity/LowRankBounds.lean",
-    "docs/archive/APUF_THEORY_V04.md",
-    "docs/archive/APUF_THEORY_V05.md",
-    "docs/archive/APUF_THEORY_V05_2.md",
-    "docs/archive/APUF_THEORY_V05_1.md",
-    "docs/archive/LECER_APPROXIMATION_BOUNDS_V048.md",
     "scripts/setup_apuf_lean_cache.sh",
 
     "src/apuf_invariant.py",
@@ -318,7 +312,6 @@ include = [
     "APUF/Geometry/AngularInvariant.lean",
     "docs/APUF_INVARIANT_V06.md",
     "docs/DATA_PIPELINE_MATTERSIM_V061.md",
-    "docs/archive/TRAINING_PERFORMANCE_V062.md",
     "references/MATTERSIM_SOURCE.txt",
     "scripts/setup_apuf_benchmark_env.sh",
     "tools/patch_mattersim_source.py",
@@ -333,7 +326,6 @@ include = [
     "results/mattersim_finetune/timing.json",
     "results/apuf_invariant.pt.training.jsonl",
     "results/apuf_invariant.pt.training.csv",
-    "docs/archive/TRAINING_PERFORMANCE_V063.md",
     "tests/test_training_sampler.py",
     "docs/TRAINING_OPTIMIZATION_V064.md",
     "tests/test_elemental_baseline.py",

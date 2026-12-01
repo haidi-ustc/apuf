@@ -14,10 +14,9 @@ Current documents (kept up to date):
 | `MODEL_COMPARISON.md` | three-way measured comparison: APUF vs MatterSim vs CHGNet |
 | `TEST_REPORT_V069.md` | v0.6.9 acceptance run, training curve, ablations, limitations |
 
-Archived design notes (`docs/archive/`) are superseded but kept for provenance:
-`APUF_THEORY_V04.md`, `APUF_THEORY_V05.md`, `APUF_THEORY_V05_1.md`, `APUF_THEORY_V05_2.md`,
-`LECER_V03_MATHEMATICS.md`, `LECER_APPROXIMATION_BOUNDS_V048.md`,
-`TRAINING_PERFORMANCE_V062.md`, `TRAINING_PERFORMANCE_V063.md`.
+Superseded design notes are **not** shipped in this project tree. They live in the release
+`old/` area as `APUF-Lite-legacy-0.6.9/` (`docs-archive/`, `lean-legacy/`, `results-archive/`),
+and remain reachable through git history. Nothing in this repository imports them.
 
 Where a number appears in more than one place, the source of truth is the run artifact in
 `results/` or the measured table in `MODEL_COMPARISON.md`; prose dates back to the release

@@ -23,10 +23,8 @@ benchmarks/         APUF-invariant, LECER and MatterSim-comparison benchmarks
 train_apuf.py       training entry point
 tools/              dataset preparation, MatterSim comparison, source patching helpers
 scripts/            install / environment / Lean-cache / onekey (PowerShell) scripts
-docs/               current design and measurement notes (see docs/README.md)
-docs/archive/       superseded design notes, kept for provenance
-lean-legacy/        pre-0.5 `APUFLite` Lean scratch files, not built by Lake
-results/            generated outputs (see results/README.md); archive/ holds old runs
+docs/               design notes, measurements and the v0.6.9 test report
+results/            generated outputs (see results/README.md)
 references/         MatterSim source snapshot used by the benchmark documentation
 examples/           small sample dataset (Li.xyz, 63 frames)
 onekey_test.sh      PES acceptance script: tests + Lean + benchmarks + feedback zip

@@ -1,1 +1,0 @@
-PASS: synthetic in-memory 2-epoch training smoke with gradient accumulation, shuffled cycle sampler, stress-per-batch and fitted elemental baseline. ASE file I/O not exercised in builder environment.

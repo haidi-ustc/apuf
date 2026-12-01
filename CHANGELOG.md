@@ -2,10 +2,12 @@
 
 ## v0.6.9 — repository reorganisation
 
-- Layout split by role: `tools/` (dataset preparation, MatterSim comparison, source patch),
-  `scripts/` (install, environment, Lean cache, PowerShell acceptance), `lean-legacy/`
-  (pre-0.5 `APUFLite` scratch files, no longer part of the Lake package), `docs/archive/`
-  (superseded design notes), `results/archive/` (pre-0.6.5 run artifacts).
+- Layout split by role: `tools/` (dataset preparation, MatterSim comparison, source patch) and
+  `scripts/` (install, environment, Lean cache, PowerShell acceptance).
+- Legacy material leaves the project tree entirely: the pre-0.5 `APUFLite` proofs, the
+  superseded design notes and the pre-0.6.5 run artifacts now live outside the repository as
+  `old/APUF-Lite-legacy-0.6.9/{lean-legacy,docs-archive,results-archive}`, still reachable in
+  git history.
 - Root now holds only the entry points: `train_apuf.py`, `onekey_test.sh`, `README.md`,
   `CHANGELOG.md`, `VERSION`, the Lake files and the source/test/benchmark trees.
 - `benchmarks/compare_chgnet_scratch.py` added: size-matched CHGNet trained from scratch on
