@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.7.0 — richer invariants and sparse execution
+
+- Added species-conditioned Gaussian radial shell features `[N,K,R]`, using the existing neighbor-species embedding table.
+- Added traceless second-order angular moments and their Frobenius Gram invariants, complementing first-order direction Gram features.
+- Added ASE periodic sparse edge-list backend (default) with cutoff+skin graph caching; retained dense reference backend for parity tests and ablations.
+- Added dense/sparse energy-force-stress parity, rotation and permutation tests.
+- Added Lean `QuadrupoleInvariant` abstract Gram-preservation theorem; concrete tensor implementation is covered numerically, not end-to-end formalized.
+- Old checkpoints remain loadable: missing v0.7 feature flags select the pre-v0.7 architecture.
+
+
 ## v0.6.9 — repository reorganisation
 
 - Layout split by role: `tools/` (dataset preparation, MatterSim comparison, source patch),

@@ -4,6 +4,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 mkdir -p results
 PY_STATUS="NOT_RUN"
+PY_TEST_COUNT="0"
 TRAIN_CLI_STATUS="NOT_RUN"
 LEAN_STATUS="NOT_AVAILABLE"
 START="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
@@ -16,6 +17,7 @@ if [ -x "$PYTHON" ]; then
   else
     PY_STATUS="FAIL"
   fi
+  PY_TEST_COUNT="$(grep -cE '^test_' results/python_test.log || true)"
 else
   echo "Shared pes/.venv not found. Run scripts/install_apuf.sh from the project (or set APUF_PYTHON)." > results/python_test.log
   PY_STATUS="FAIL"
@@ -35,6 +37,7 @@ fi
 
 BENCH_STATUS="NOT_RUN"
 APUF_BENCH_STATUS="NOT_RUN"
+SPARSE_BENCH_STATUS="NOT_RUN"
 if [ -x "$PYTHON" ]; then
   if "$PYTHON" benchmarks/benchmark_lecer.py --atoms 16 --steps 2 --device auto > results/benchmark_smoke.log 2> results/benchmark_stderr.log; then
     BENCH_STATUS="PASS"
@@ -45,6 +48,11 @@ if [ -x "$PYTHON" ]; then
     APUF_BENCH_STATUS="PASS"
   else
     APUF_BENCH_STATUS="FAIL"
+  fi
+  if "$PYTHON" benchmarks/benchmark_apuf_invariant.py --atoms 32 --steps 10 --warmup 3 --device auto --backend both > results/sparse_dense_benchmark.log 2>&1; then
+    SPARSE_BENCH_STATUS="PASS"
+  else
+    SPARSE_BENCH_STATUS="FAIL"
   fi
 fi
 
@@ -115,6 +123,9 @@ if command -v lake >/dev/null 2>&1 && command -v lean >/dev/null 2>&1; then
         compile_lean APUF/Geometry/AngularInvariant.lean .lake/build/lib/lean/APUF/Geometry/AngularInvariant.olean || true
       fi
       if [ "$LEAN_STATUS" = "PASS" ]; then
+        compile_lean APUF/Geometry/QuadrupoleInvariant.lean .lake/build/lib/lean/APUF/Geometry/QuadrupoleInvariant.olean || true
+      fi
+      if [ "$LEAN_STATUS" = "PASS" ]; then
         compile_lean APUF/Geometry/Permutation.lean .lake/build/lib/lean/APUF/Geometry/Permutation.olean || true
       fi
       if [ "$LEAN_STATUS" = "PASS" ]; then
@@ -154,14 +165,15 @@ if grep -R -nE '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' proof/APUF proo
 fi
 
 END="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-cat > results/feedback-v0.6.9.json <<EOF
+cat > results/feedback-v0.7.0.json <<EOF
 {
   "project": "APUF-Lite",
-  "version": "v0.6.9",
-  "hypothesis": "APUF-Invariant: radial LECER plus angular Gram invariants with scalar energy output",
+  "version": "v0.7.0",
+  "hypothesis": "APUF-Invariant: species-conditioned radial shells + first/second-order angular Gram invariants + sparse periodic edges",
   "started_utc": "$START",
   "finished_utc": "$END",
   "python_property_tests": "$PY_STATUS",
+  "python_test_count": $PY_TEST_COUNT,
   "training_cli": "$TRAIN_CLI_STATUS",
   "training_progress": "one_record_per_epoch",
   "training_timing": "epoch_jsonl_csv_summary",
@@ -169,6 +181,11 @@ cat > results/feedback-v0.6.9.json <<EOF
   "max_steps_per_epoch_default": 1500,
   "effective_batch_size_default": 32,
   "epoch_only_console_output": true,
+  "radial_species": true,
+  "angular_quadrupole": true,
+  "angular_species_rank": 4,
+  "neighbor_backend_default": "sparse",
+  "neighbor_skin_A": 0.5,
   "coverage_shuffle": "deterministic_cycle_without_replacement",
   "training_console_policy": "one JSON line per completed epoch; no per-step progress",
   "automatic_extxyz_split": "$DATA_SPLIT_STATUS",
@@ -176,23 +193,27 @@ cat > results/feedback-v0.6.9.json <<EOF
   "mattersim_validation_loader_patch": "included",
   "benchmark_smoke": "$BENCH_STATUS",
   "apuf_invariant_benchmark": "$APUF_BENCH_STATUS",
+  "sparse_dense_benchmark": "$SPARSE_BENCH_STATUS",
   "lean_source_typecheck": "$LEAN_STATUS",
   "lean_cache_status": "$LEAN_CACHE_STATUS",
   "lean_no_sorry_scan": "$LEAN_HYGIENE_STATUS",
-  "interpretation": "APUF-Invariant is a non-explicitly-equivariant invariant scalar-energy prototype. MatterSim source is bundled without pretrained weights; comparison requires the separate benchmark environment and a checkpoint. Python tests are not DFT validation."
+  "interpretation": "v0.7.0 adds species-conditioned radial shells, traceless quadrupole Gram features and sparse periodic edges. Dense/sparse parity is tested; GPU speed and DFT accuracy still require local experiments. MatterSim remains an optional separate environment."
 }
 EOF
 
-cat > results/feedback-v0.6.9.md <<EOF
-# APUF-Lite v0.6.9 test feedback
+cat > results/feedback-v0.7.0.md <<EOF
+# APUF-Lite v0.7.0 test feedback
 
 - Started (UTC): $START
 - Finished (UTC): $END
-- Python property tests: **$PY_STATUS**
+- Python property tests: **$PY_STATUS** ($PY_TEST_COUNT test cases)
 - Training CLI: **$TRAIN_CLI_STATUS**
 - Training output: one JSON status line per completed epoch; no per-step progress output
 - Training shuffle: deterministic shuffled cycle, without replacement until all train frames are visited
 - Effective batch size: 32 structures per optimizer update via gradient accumulation
+- Radial representation: element-conditioned K x R Gaussian-shell features
+- Angular representation: first-moment Gram + traceless second-moment Gram
+- Neighbor execution: sparse ASE edge list (cutoff + skin); dense reference remains available
 - Stress supervision: one labelled structure per optimizer batch by default
 - Scheduler: ReduceLROnPlateau on normalized validation score
 - Training timing: JSONL / CSV / summary.json
@@ -200,6 +221,9 @@ cat > results/feedback-v0.6.9.md <<EOF
 - Automatic extxyz split smoke: **$DATA_SPLIT_STATUS**
 - Legacy LECER benchmark smoke: **$BENCH_STATUS**
 - APUF-Invariant benchmark smoke (auto CUDA/CPU): **$APUF_BENCH_STATUS**
+- Dense/sparse phase benchmark: **$SPARSE_BENCH_STATUS**
+- New geometry: species-conditioned radial shells + low-rank species-conditioned angular weights + quadrupole Gram invariants
+- Default inference/training neighbor backend: sparse ASE edge list
 - Lean formal modules: **$LEAN_STATUS**
 - Lean cache: **$LEAN_CACHE_STATUS**
 - Lean no-sorry source scan: **$LEAN_HYGIENE_STATUS**
@@ -210,11 +234,13 @@ cat > results/feedback-v0.6.9.md <<EOF
 - The supplied Li.xyz sample contains 63 complete 32-atom frames plus one truncated trailing frame (3/32 atom rows); the splitter excludes and records that tail.
 - Auto split uses chronological holdout for composition-dominated trajectory-like files; IID datasets can request random or stratified splitting.
 - MatterSim integration reuses AtomsAdaptor, GraphConvertor, get_fixed_radius_bonding, and build_dataloader when run in the MatterSim benchmark environment.
-- The supplied MatterSim fine-tuning source has a validation-loader path typo; setup applies a documented one-line local patch so valid_data_path is used. The original bundled tar.gz is unchanged.
+- MatterSim integration is optional and uses the separately installed MatterSim package; no MatterSim training was run by this OneKey acceptance test.
 - The auto-split manifest for Li contains 51 train / 6 valid / 6 test frames.
 - Lean modules are compiled sequentially with lake env lean; no lake build release targets are invoked.
-- APUF-Invariant uses radial LECER plus Gram invariants of radial-weighted direction moments; energy is scalar and force/stress are derivatives.
-- MatterSim source archive is included, but pretrained 1M/5M weights are not. Its torch<2.5 requirement is handled by the separate .venv-apuf-bench environment.
+- APUF-Invariant uses radial LECER, species-conditioned radial shells, first/second-order angular Gram invariants and one scalar energy; force/stress are derivatives.
+- Sparse mode uses directed ASE periodic edges and keeps the physical cutoff inside the differentiable model; the edge list is a cutoff+skin cache.
+- Dense/sparse parity tests compare energy, force and stress; the new quadrupole Lean theorem proves the abstract inner-product-preserving Gram step, not the complete PyTorch graph.
+- The MatterSim comparison environment remains separate from the APUF environment; pretrained weights and MatterSim fine-tuning are not part of this geometry/sparse acceptance run.
 - No-sorry scan is a source hygiene check, not a proof of the theorems.
 - The central cache is isolated under pes/.apuf-lean-cache and does not reuse or modify another project's Lake workspace.
 - If the central Lean cache already exists, OneKey uses it offline. If absent, the first run initializes the pinned Mathlib workspace once; later runs reuse it without downloads.
@@ -245,6 +271,7 @@ cat > results/feedback-v0.6.9.md <<EOF
 - results/benchmark_stderr.log (runtime diagnostics)
 - results/apuf_invariant_benchmark.log
 - results/apuf_invariant_benchmark_stderr.log
+- results/sparse_dense_benchmark.log
 - results/gpu_diagnostics.log
 - results/comparison.json (created when MatterSim checkpoint is supplied)
 
@@ -252,9 +279,9 @@ cat > results/feedback-v0.6.9.md <<EOF
 
 1. If Lean reports a missing import, inspect results/lean_build.log and verify the package-local Mathlib cache under .lake/packages/mathlib/.lake/build.
 2. If Lean typechecking failed, inspect results/lean_build.log and correct theorem/API issues.
-3. Run a multi-epoch DFT training experiment and inspect the normalized validation score and per-task errors.
-4. Compare batch sizes 16, 32 and 64 with identical seeds and data splits.
-5. Compare one stress sample per batch against two samples per batch; retain the setting that improves stress without destabilizing energy/force.
+3. Run a multi-epoch DFT training experiment with the new radial-species and quadrupole features.
+4. Compare dense and sparse backends on identical structures and GPU; record graph-build time separately.
+5. Ablate radial_species and angular_quadrupole independently to identify which feature improves each observable.
 6. Benchmark actual CUDA utilization, peak allocated/reserved memory, and structures/second on the RTX 4090 D.
 7. Compare APUF and MatterSim on the same held-out DFT structures and identical E/F/stress metrics.
 EOF
@@ -262,91 +289,64 @@ EOF
 python3 - <<'PY'
 from pathlib import Path
 import zipfile
+
 root = Path(".")
-out = root / "results" / "APUF-Lite-v0.6.9-feedback.zip"
+out = root / "results" / "APUF-Lite-v0.7.0-feedback.zip"
 include = [
-    "results/feedback-v0.6.9.md",
-    "results/feedback-v0.6.9.json",
+    "results/feedback-v0.7.0.md",
+    "results/feedback-v0.7.0.json",
     "results/python_test.log",
+    "results/benchmark_cli_help.log",
+    "results/compare_mattersim_help.log",
+    "results/training_smoke.log",
+    "results/environment_limits.log",
+    "results/python_compile.log",
+    "results/train_cli_help.log",
     "results/data_split_smoke.log",
     "results/li_auto_split/dataset_manifest.json",
-    "results/li_auto_split/train.extxyz",
-    "results/li_auto_split/valid.extxyz",
-    "results/li_auto_split/test.extxyz",
     "results/lean_build.log",
     "results/lean_cache.log",
     "results/lean_source_sync.log",
     "results/benchmark_smoke.log",
     "results/benchmark_stderr.log",
+    "results/apuf_invariant_benchmark.log",
+    "results/apuf_invariant_benchmark_stderr.log",
+    "results/sparse_dense_benchmark.log",
     "results/gpu_diagnostics.log",
+    "results/training_timing.json",
     "README.md",
-    "docs/FORCE_STRESS_TRAINING.md",
-    "src/torch_lecer.py",
-    "tests/test_torch_training.py",
-    "tests/test_low_rank_tools.py",
-    "src/low_rank_tools.py",
-    "benchmarks/benchmark_lecer.py",
-    "requirements.txt",
-    "requirements-apuf-data.txt",
-    "proof/APUF.lean",
-    "proof/APUF/Foundation/Config.lean",
-    "proof/APUF/Geometry/RadialInvariant.lean",
-    "proof/APUF/Geometry/Permutation.lean",
-    "proof/APUF/Representation/LECER.lean",
-    "proof/APUF/Representation/ApproximationBounds.lean",
-    "proof/APUF/Representation/SpectralTail.lean",
-    "proof/APUF/Physics/DerivativeContract.lean",
-    "proof/APUF/Physics/ObservableBounds.lean",
-    "proof/APUF/Complexity/LowRankBounds.lean",
-    "scripts/setup_apuf_lean_cache.sh",
-
+    "docs/GEOMETRY_AND_SPARSE_V070.md",
     "src/apuf_invariant.py",
-    "src/data_pipeline.py",
-    "tools/prepare_dataset.py",
-    "tests/test_data_pipeline.py",
-    "examples/Li.xyz",
-    "tests/test_apuf_invariant.py",
+    "src/neighbors.py",
     "train_apuf.py",
     "tools/compare_mattersim.py",
     "benchmarks/benchmark_apuf_invariant.py",
+    "tests/test_apuf_invariant.py",
+    "tests/test_sparse_geometry_v070.py",
+    "tests/test_neighbor_builder.py",
+    "tests/test_radial_scalars.py",
+    "proof/APUF.lean",
     "proof/APUF/Geometry/AngularInvariant.lean",
-    "docs/APUF_INVARIANT_V06.md",
-    "docs/DATA_PIPELINE_MATTERSIM_V061.md",
-    "references/MATTERSIM_SOURCE.txt",
-    "scripts/setup_apuf_benchmark_env.sh",
-    "tools/patch_mattersim_source.py",
-    "scripts/finetune_mattersim.sh",
-    "results/apuf_invariant_benchmark.log",
-    "results/apuf_invariant_benchmark_stderr.log",
-    "requirements-apuf-data.txt",
-    "results/train_cli_help.log",
-    "scripts/install_apuf.sh",
-    "results/training_timing.json",
-    "results/mattersim_finetune/finetune.log",
-    "results/mattersim_finetune/timing.json",
-    "results/apuf_invariant.pt.training.jsonl",
-    "results/apuf_invariant.pt.training.csv",
-    "tests/test_training_sampler.py",
-    "docs/TRAINING_OPTIMIZATION_V064.md",
-    "tests/test_elemental_baseline.py",
+    "proof/APUF/Geometry/QuadrupoleInvariant.lean",
 ]
-
 missing = []
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
     for rel in include:
-        p = root / rel
-        if p.is_file():
-            zf.write(p, rel)
+        path = root / rel
+        if path.is_file():
+            zf.write(path, rel)
         else:
             missing.append(rel)
-print(f"[feedback zip] {out} ({out.stat().st_size} bytes), {len(include) - len(missing)} files")
+print(f"[feedback zip] {out} ({out.stat().st_size} bytes), "
+      f"{len(include)-len(missing)}/{len(include)} files")
 if missing:
-    print(f"[feedback zip] {len(missing)} entries were not produced by this run:")
+    print("[feedback zip] skipped files not produced by this run:")
     for rel in missing:
-        print(f"  - {rel}")
+        print(" -", rel)
 PY
 
 echo
-echo "Results in results/ ; feedback zip: results/APUF-Lite-v0.6.9-feedback.zip"
+echo "Results in results/ ; feedback zip: results/APUF-Lite-v0.7.0-feedback.zip"
 echo "PY=$PY_STATUS TRAIN_CLI=$TRAIN_CLI_STATUS LEAN=$LEAN_STATUS DATA_SPLIT=$DATA_SPLIT_STATUS"
+echo "APUF_BENCH=$APUF_BENCH_STATUS SPARSE_DENSE_BENCH=$SPARSE_BENCH_STATUS"
 exit 0

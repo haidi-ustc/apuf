@@ -4,7 +4,8 @@ Current documents (kept up to date):
 
 | file | what it covers |
 |---|---|
-| `APUF_INVARIANT_V06.md` | model definition: invariants, readout, radial_scalars |
+| `APUF_INVARIANT_V06.md` | base model definition: invariants, readout, radial_scalars |
+| `GEOMETRY_AND_SPARSE_V070.md` | species-conditioned radial shells, quadrupole Gram invariants, sparse periodic edges |
 | `CAPACITY_V066.md` | the measured capacity plateau and the radial-scalar fix |
 | `FORCE_STRESS_TRAINING.md` | stress sign/units convention, loss weighting, tests |
 | `PROFILING_V065.md` | per-phase timing, the 1/r fold, per-update cost model |

@@ -1,15 +1,14 @@
-# APUF-Lite v0.6.9
+# APUF-Lite v0.7.0
 
 A small, invariant machine-learned interatomic potential (MLIP) for a single-element PES,
 with a Lean 4 theory layer and a reproducible benchmark/training harness.
 
-- Python model: `src/apuf_invariant.py` — permutation/rotation/translation-invariant energy
-  model with radial + angular invariants, per-atom scalar readout, `76k` trainable parameters
+- Python model: `src/apuf_invariant.py` — permutation/rotation/translation-invariant energy model with species-conditioned radial shells, first/second-order angular invariants, and sparse periodic edges, `80.6k` trainable parameters
   by default.
-- Lean 4 theory: `proof/` — 10 modules under `proof/APUF/` plus `proof/APUF.lean`, built by
+- Lean 4 theory: `proof/` — 11 modules under `proof/APUF/` plus `proof/APUF.lean`, built by
   Lake against mathlib v4.19.0.
 - Training entry point: `train_apuf.py` (energy + forces + stress).
-- Tests: 57 unittest cases in `tests/`, plus Lean typechecking of every module.
+- Tests: 67 unittest cases in `tests/`; Lean typechecking is run by OneKey when the isolated cache is available.
 
 ## Layout
 
@@ -56,12 +55,12 @@ python -u train_apuf.py \
   --data data/Li.xyz --split-dir results/auto_split \
   --epochs 40 --max-steps-per-epoch 1500 \
   --batch-size 8 --stress-per-batch 1 \
+  --neighbor-backend sparse --neighbor-skin 0.5 \
   --lr 5e-4 --device cuda --seed 42 \
-  --out results/apuf_v069.pt
+  --out results/apuf_v070.pt
 ```
 
-`radial_scalars` is on by default (v0.6.7+); `--no-radial-scalars` reproduces the v0.6.5
-model. `--max-steps-per-epoch 0` visits every training structure in each epoch.
+`radial_scalars` is on by default (v0.6.7+); `--no-radial-scalars` reproduces the pre-v0.6.7 radial path. v0.7 adds `radial_species`, `angular_quadrupole` and low-rank `angular_species_rank`; old checkpoints default these flags off. `--max-steps-per-epoch 0` visits every training structure in each epoch.
 
 ## Measure
 
@@ -69,7 +68,7 @@ model. `--max-steps-per-epoch 0` visits every training structure in each epoch.
 bash onekey_test.sh                                    # full acceptance run (writes results/)
 python benchmarks/benchmark_apuf_invariant.py --help    # phase costs, atoms/s
 python -m src.stress_convention data/Li.xyz             # dataset sign/units audit
-python tools/compare_mattersim.py --help                # pretrained MatterSim baseline
+python tools/compare_mattersim.py --help                # pretrained MatterSim baseline (cached sparse neighbor list)
 python benchmarks/compare_mattersim_scratch.py --help   # size-matched scratch comparison
 ```
 
@@ -89,9 +88,9 @@ Full protocol and per-run notes: `docs/MODEL_COMPARISON.md`.
 | constant predictor | — | — | 0.2299 | — | — | — |
 
 Wall time is the training loop on one RTX 4090 D, batch 8, including per-epoch validation.
-For reference, inference in the APUF model costs 6.97 ms per 32-atom step (4,588 atoms/s).
+The 6.97 ms / 32-atom inference figure is a v0.6.8 dense-path historical measurement, not a v0.7.0 sparse-path result.
 
-The v0.6.5 model without radial scalars reached 0.1067 eV/atom at the same 10k budget, and
+The v0.7.0 architecture has not yet been DFT-retrained or measured for accuracy; do not reuse the historical v0.6.8 numbers as v0.7.0 results. The v0.6.5 model without radial scalars reached 0.1067 eV/atom at the same 10k budget, and
 0.090 eV/atom training RMSE was the ceiling on a 256-frame overfit probe — the capacity
 argument behind `--radial-scalars` is in `docs/CAPACITY_V066.md`.
 
@@ -99,3 +98,5 @@ argument behind `--radial-scalars` is in `docs/CAPACITY_V066.md`.
 
 `VERSION`, the first line of this README and `lakefile.lean` must agree. Change history is in
 `CHANGELOG.md`; per-version measurement notes live in `docs/`.
+
+See `docs/GEOMETRY_AND_SPARSE_V070.md` for the radial/angle derivation, sparse edge semantics, checkpoint compatibility and dense/sparse ablations.

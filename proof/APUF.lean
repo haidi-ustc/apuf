@@ -1,6 +1,7 @@
 import APUF.Foundation.Config
 import APUF.Geometry.RadialInvariant
 import APUF.Geometry.AngularInvariant
+import APUF.Geometry.QuadrupoleInvariant
 import APUF.Geometry.Permutation
 import APUF.Representation.LECER
 import APUF.Representation.ApproximationBounds

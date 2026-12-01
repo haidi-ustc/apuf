@@ -43,10 +43,13 @@ class RadialScalarsOnTests(unittest.TestCase):
 
     def test_readout_width_and_density_path_is_live(self):
         k = CONFIG["radial_channels"]
-        self.assertEqual(self.model.radial_readout[0].in_features, CONFIG["hidden"]+CONFIG["rank"]+k)
+        expected=CONFIG["hidden"]+CONFIG["rank"]+k+CONFIG["radial_channels"]*CONFIG["rank"]
+        self.assertEqual(self.model.radial_readout[0].in_features, expected)
         energy = self._e(self.z, self.pos, self.cell)
         grad = torch.autograd.grad(energy, self.model.radial_readout[0].weight)[0]
-        self.assertGreater(float(grad[:, -k:].abs().sum()), 0.0)
+        density_start=CONFIG["hidden"]+CONFIG["rank"]
+        self.assertGreater(float(grad[:, density_start:density_start+k].abs().sum()), 0.0)
+        self.assertGreater(float(grad[:, density_start+k:].abs().sum()), 0.0)
 
     def test_rotation_invariance(self):
         t = 0.57; c = math.cos(t); s = math.sin(t)
@@ -95,10 +98,13 @@ class RadialScalarsOnTests(unittest.TestCase):
         # v0.6.7: the constructor default is on.
         self.assertTrue(APUFInvariant(**CONFIG).radial_scalars)
         on = APUFInvariant(**CONFIG, radial_scalars=True)
-        restored = model_from_config({**CONFIG, "radial_scalars": True})
+        new_config={**CONFIG,"radial_scalars":True,"radial_species":True,
+                    "angular_quadrupole":True,"angular_species_rank":4}
+        restored = model_from_config(new_config)
         restored.load_state_dict(on.state_dict(), strict=True)
         self.assertTrue(restored.radial_scalars)
-        off = APUFInvariant(**CONFIG, radial_scalars=False)
+        off = APUFInvariant(**CONFIG, radial_scalars=False,
+                            radial_species=False, angular_quadrupole=False, angular_species_rank=0)
         self.assertFalse(model_from_config({**CONFIG, "radial_scalars": False}).radial_scalars)
         # Pre-v0.6.6 checkpoints carry no radial_scalars key and were trained
         # with the feature off: model_from_config must rebuild them flag-off.
@@ -115,7 +121,8 @@ class RadialScalarsOffRegressionTests(unittest.TestCase):
         torch.manual_seed(1234)
         ref = ref_mod.APUFInvariant(**CONFIG).double()
         torch.manual_seed(1234)
-        new = APUFInvariant(**CONFIG, radial_scalars=False).double()
+        new = APUFInvariant(**CONFIG, radial_scalars=False,
+                            radial_species=False, angular_quadrupole=False, angular_species_rank=0).double()
 
         # Identical parameter names, shapes and initial values (checkpoint compatible).
         ref_sd, new_sd = ref.state_dict(), new.state_dict()

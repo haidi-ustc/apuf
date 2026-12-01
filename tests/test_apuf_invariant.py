@@ -106,13 +106,37 @@ class APUFInvariantTests(unittest.TestCase):
         rb=torch.exp(-((dist.unsqueeze(-1)-centers)**2)/(2.0*widths**2))
         rb=rb*inside.unsqueeze(-1).to(pos.dtype)*env_c.unsqueeze(-1)
         radial_in=[h,env]
-        if m.radial_scalars:  # v0.6.6+ density term d[n,k]=sum_{j,s} g_k fc
+        if m.radial_scalars:  # K element-blind Gaussian shell densities
             radial_in.append(rb.sum(dim=(1,2)))
+        if m.radial_species:  # K x R species-conditioned radial shell features
+            radial_in.append(torch.einsum("njsk,jr->nkr",rb,m.neighbor_basis(z)).reshape(n,-1))
         e_rad=m.radial_readout(torch.cat(radial_in,dim=-1)).squeeze(-1)
-        w=rb*torch.sigmoid(m.angular_coeff(z))[:,None,None,:]
+        coeff_base=m.angular_coeff(z)[:,None,None,:]
+        if m.angular_species_rank:
+            center=m.angular_center_species(z).reshape(n,m.radial_channels,m.angular_species_rank)
+            neighbor=m.angular_neighbor_species(z)
+            pair=torch.einsum("nkr,jr->njk",center,neighbor)
+            coeff=torch.sigmoid(coeff_base+pair[:,:,None,:])
+        else:
+            coeff=torch.sigmoid(coeff_base)
+        w=rb*coeff
         mom=torch.einsum("njsk,njsd->nkd",w,unit)
         gram=torch.einsum("nkd,nld->nkl",mom,mom)
-        e_ang=m.angular_readout(gram.reshape(n,-1)).squeeze(-1)
+        angular=[gram]
+        if m.angular_quadrupole:
+            qw=rb/(dist.clamp_min(1e-8).square().unsqueeze(-1))*coeff
+            tr=(rb*coeff).sum(dim=(1,2))
+            qxx=(qw*dr[...,0,None]*dr[...,0,None]).sum(dim=(1,2))-tr/3
+            qyy=(qw*dr[...,1,None]*dr[...,1,None]).sum(dim=(1,2))-tr/3
+            qzz=(qw*dr[...,2,None]*dr[...,2,None]).sum(dim=(1,2))-tr/3
+            qxy=(qw*dr[...,0,None]*dr[...,1,None]).sum(dim=(1,2))
+            qxz=(qw*dr[...,0,None]*dr[...,2,None]).sum(dim=(1,2))
+            qyz=(qw*dr[...,1,None]*dr[...,2,None]).sum(dim=(1,2))
+            q=torch.stack((torch.stack((qxx,qxy,qxz),-1),
+                           torch.stack((qxy,qyy,qyz),-1),
+                           torch.stack((qxz,qyz,qzz),-1)),-2)
+            angular.append(torch.einsum("nkab,nlab->nkl",q,q))
+        e_ang=m.angular_readout(torch.cat([a.reshape(n,-1) for a in angular],dim=-1)).squeeze(-1)
         return (e_rad+e_ang+m.atomic_energy[z]).sum()
 
     def test_folded_angular_weight_matches_unit_vector_reference(self):

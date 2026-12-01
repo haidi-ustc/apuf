@@ -1,17 +1,16 @@
 # results/ — generated outputs
 
-Everything here is produced by `onekey_test.sh`, `train_apuf.py` or the benchmarks; nothing is
-edited by hand.
+`onekey_test.sh`, `train_apuf.py` and benchmark scripts write versioned
+feedback, training timing, and performance logs here.
 
-- `feedback-v<ver>.{md,json}`, `APUF-Lite-v<ver>-feedback.zip` — acceptance summaries written by
-  `onekey_test.sh`.
-- `python_test.log`, `lean_build.log`, `benchmark_smoke.log`, `train_cli_help.log`,
-  `data_split_smoke.log`, `gpu_diagnostics.log` — per-leg logs of the last acceptance run.
-- `training_timing.json` — machine-readable summary of the last training run.
-- `li_auto_split/` — split files written by `tools/prepare_dataset.py`.
+- `feedback-v<version>.md/.json`: versioned acceptance and limitation report.
+- `APUF-Lite-v<version>-feedback.zip`: source and test evidence archive.
+- `python_test.log`, `python_compile.log`, `lean_build.log`, `lean_cache.log`:
+  validation evidence for the current run.
+- `sparse_dense_benchmark.log`: dense/sparse phase timing. Read the hardware
+  note at the top before interpreting the numbers.
+- `training_smoke.log`: synthetic pipeline smoke, not DFT accuracy evidence.
+- `training_timing.json`: generated after a real `train_apuf.py` run.
+- `li_auto_split/`: sample split outputs; OneKey regenerates them.
 
-Runs from v0.6.4 and earlier were moved out of the repository to
-`old/APUF-Lite-legacy-0.6.9/results-archive/`.
-
-`results/` is excluded from the release zip; the archive is repository history, not a
-deliverable.
+Do not treat historical v0.6.8 accuracy or timing rows as v0.7.0 results.

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$HERE/requirements-common.txt" ]; then
-  PES_ROOT="$HERE"
-  PROJECT="$PES_ROOT/APUF-Lite-v0.6.4"
-else
+if [ -f "$HERE/VERSION" ]; then
   PROJECT="$HERE"
-  PES_ROOT="$(cd "$HERE/.." && pwd)"
+elif [ -f "$HERE/../VERSION" ]; then
+  PROJECT="$(cd "$HERE/.." && pwd)"
+else
+  echo "[ERROR] Cannot locate APUF-Lite project VERSION next to script: $HERE" >&2
+  exit 2
 fi
+PES_ROOT="$(cd "$PROJECT/.." && pwd)"
 ENV="$PES_ROOT/.venv"
 INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
 MODE="${1:-keep}"

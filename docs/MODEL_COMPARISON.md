@@ -68,3 +68,13 @@ Raw evidence for every row is committed under `docs/measurements/`:
 | `apuf_v068_40ep.json` | APUF-Lite v0.6.8, 40 epochs x 1,500 structures |
 | `mattersim_scratch_10k.json`, `mattersim_scratch_60k.json` | size-matched M3Gnet, both budgets |
 | `chgnet_scratch_10k.json`, `chgnet_scratch_60k.json` | size-matched CHGNet, both budgets |
+
+
+## v0.7.0 status
+
+The rows above are historical v0.6.8 / size-matched baselines. They are not
+v0.7.0 measurements. v0.7.0 changes radial and angular features and adds a
+sparse edge backend; it must be retrained and benchmarked on the same split,
+seed, hardware and structure budget before any accuracy or GPU-speed claim is
+made. `benchmarks/benchmark_apuf_invariant.py --backend both` compares dense
+and sparse execution of the same v0.7.0 weights.

@@ -3,15 +3,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$HERE/VERSION" ]; then
   PROJECT="$HERE"
-  PES_ROOT="$(cd "$HERE/.." && pwd)"
+elif [ -f "$HERE/../VERSION" ]; then
+  PROJECT="$(cd "$HERE/.." && pwd)"
 else
-  PES_ROOT="$HERE"
-  PROJECT=""
-  for d in "$PES_ROOT"/APUF-Lite-v*/; do
-    if [ -f "$d/VERSION" ]; then PROJECT="$(cd "$d" && pwd)"; break; fi
-  done
-  [ -n "$PROJECT" ] || { echo "Cannot locate an APUF-Lite-v* project next to this script." >&2; exit 2; }
+  echo "[ERROR] Cannot locate APUF-Lite project VERSION next to script: $HERE" >&2
+  exit 2
 fi
+PES_ROOT="$(cd "$PROJECT/.." && pwd)"
 ENV="$PES_ROOT/.venv-apuf-bench"
 SRC="$PROJECT/references/mattersim-source"
 

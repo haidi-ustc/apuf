@@ -42,27 +42,40 @@ def get_labels(atoms):
     return energy,forces,get_stress(atoms)
 
 
-def make_cache(structures, device, cutoff, image_range=1):
-    """Convert ASE structures/labels and periodic image shifts once per structure."""
+def make_cache(structures, device, cutoff, image_range=1, neighbor_backend="sparse", neighbor_skin=0.5):
+    """Cache labels, geometry and either a sparse ASE edge list or dense image shifts."""
+    from src.neighbors import build_neighbor_graph
     cache=[]
     for atoms in structures:
         energy,forces,stress=get_labels(atoms)
         pbc_tuple=tuple(bool(x) for x in atoms.pbc)
-        if any(pbc_tuple):
-            periodic_rows=np.asarray(atoms.cell.array,dtype=np.float64)[np.asarray(pbc_tuple,dtype=bool)]
-            min_sv=max(float(np.linalg.svd(periodic_rows,compute_uv=False)[-1]),1e-6)
-            shell=max(int(image_range),int(np.ceil(float(cutoff)/min_sv)))
+        if neighbor_backend == "sparse":
+            # ASE builds only the actual nearby directed edges; no per-structure
+            # SVD or dense periodic image grid is needed on this path.
+            edge_index, edge_shifts = build_neighbor_graph(atoms, cutoff, neighbor_skin)
+            edge_shifts=edge_shifts.to(dtype=torch.float32)
+            integer_shifts=np.zeros((0,3),dtype=np.float32)
+        elif neighbor_backend == "dense":
+            if any(pbc_tuple):
+                periodic_rows=np.asarray(atoms.cell.array,dtype=np.float64)[np.asarray(pbc_tuple,dtype=bool)]
+                min_sv=max(float(np.linalg.svd(periodic_rows,compute_uv=False)[-1]),1e-6)
+                shell=max(int(image_range),int(np.ceil(float(cutoff)/min_sv)))
+            else:
+                shell=0
+            from itertools import product
+            shift_ranges=[range(-shell,shell+1) if pbc_tuple[k] else range(0,1) for k in range(3)]
+            integer_shifts=np.asarray(list(product(*shift_ranges)),dtype=np.float32)
+            edge_index = edge_shifts = None
         else:
-            shell=0
-        from itertools import product
-        shift_ranges=[range(-shell,shell+1) if pbc_tuple[k] else range(0,1) for k in range(3)]
-        integer_shifts=np.asarray(list(product(*shift_ranges)),dtype=np.float32)
+            raise ValueError("neighbor_backend must be 'sparse' or 'dense'")
         item={
             "z":torch.as_tensor(np.asarray(atoms.numbers,dtype=np.int64)),
             "pos":torch.as_tensor(np.asarray(atoms.positions,dtype=np.float32)),
             "cell":torch.as_tensor(np.asarray(atoms.cell.array,dtype=np.float32)),
             "pbc":pbc_tuple,
             "image_shifts":torch.as_tensor(integer_shifts,dtype=torch.float32),
+            "edge_index":edge_index,
+            "edge_shifts":edge_shifts,
             "energy":torch.tensor(energy,dtype=torch.float32),
             "force":torch.as_tensor(forces,dtype=torch.float32),
             "stress":None if stress is None else torch.as_tensor(stress,dtype=torch.float32),
@@ -111,7 +124,8 @@ def evaluate(model, cache, device):
             energy,force,stress=energy_force_stress(
                 model,item["z"],item["pos"],item["cell"],
                 create_graph=False,pbc=item["pbc"],compute_stress=item["stress"] is not None,
-                image_shifts=item["image_shifts"]
+                image_shifts=item["image_shifts"],
+                edge_index=item["edge_index"],edge_shifts=item["edge_shifts"]
             )
         e_sum=e_sum+(energy.detach()/item["natoms"]-item["energy"]/item["natoms"]).abs()
         f_sum=f_sum+(force.detach()-item["force"]).abs().sum()
@@ -185,6 +199,14 @@ def main():
                          "(default on since v0.6.7; flag kept so older command lines still work)")
     ap.add_argument("--no-radial-scalars",dest="radial_scalars",action="store_false",
                     help="opt out: reproduce the v0.6.5 model exactly")
+    ap.add_argument("--no-radial-species",dest="radial_species",action="store_false",default=True,
+                    help="disable species-conditioned radial shell features")
+    ap.add_argument("--no-angular-quadrupole",dest="angular_quadrupole",action="store_false",default=True,
+                    help="disable second-order traceless angular invariants")
+    ap.add_argument("--angular-species-rank",type=int,default=4,
+                    help="low rank for center-neighbor species-conditioned angular weights; 0 disables")
+    ap.add_argument("--neighbor-backend",choices=["sparse","dense"],default="sparse")
+    ap.add_argument("--neighbor-skin",type=float,default=0.5)
     ap.add_argument("--device",default="auto",choices=["auto","cpu","cuda"])
     ap.add_argument("--lambda-energy",type=float,default=1.0)
     ap.add_argument("--lambda-force",type=float,default=10.0)
@@ -251,19 +273,37 @@ def main():
           f"load_seconds={load_seconds:.2f} split_seconds={split_seconds:.2f}",flush=True)
 
     t=time.perf_counter()
-    train_cache=make_cache(train,device,args.cutoff)
-    valid_cache=make_cache(valid,device,args.cutoff)
-    test_cache=make_cache(test,device,args.cutoff) if test else []
+    train_cache=make_cache(train,device,args.cutoff,neighbor_backend=args.neighbor_backend,
+                           neighbor_skin=args.neighbor_skin)
+    valid_cache=make_cache(valid,device,args.cutoff,neighbor_backend=args.neighbor_backend,
+                           neighbor_skin=args.neighbor_skin)
+    test_cache=make_cache(test,device,args.cutoff,neighbor_backend=args.neighbor_backend,
+                          neighbor_skin=args.neighbor_skin) if test else []
     cache_seconds=time.perf_counter()-t
     print(f"[DATA] tensor_cache_seconds={cache_seconds:.2f} cache_device={device}",flush=True)
+    if args.neighbor_backend=="sparse":
+        edge_counts=[int(item["edge_index"].shape[1]) for item in train_cache]
+        atom_counts=[int(item["natoms"]) for item in train_cache]
+        total_edges=sum(edge_counts)
+        total_atoms=sum(atom_counts)
+        print(f"[NEIGHBORS] backend=sparse total_edges={total_edges} "
+              f"mean_edges_per_structure={float(np.mean(edge_counts)):.1f} "
+              f"mean_directed_degree={total_edges/max(total_atoms,1):.2f} "
+              f"skin_A={args.neighbor_skin}",flush=True)
+    else:
+        print("[NEIGHBORS] backend=dense (reference implementation)",flush=True)
 
     max_z=max(int(a.numbers.max()) for a in train+valid+test)
     model=APUFInvariant(max_z=max(118,max_z),hidden=args.hidden,rank=args.rank,
                         radial_channels=args.radial_channels,cutoff=args.cutoff,
-                        radial_scalars=args.radial_scalars).to(device=device,dtype=torch.float32)
+                        radial_scalars=args.radial_scalars,radial_species=args.radial_species,
+                        angular_quadrupole=args.angular_quadrupole,
+                        angular_species_rank=args.angular_species_rank).to(device=device,dtype=torch.float32)
     print(f"[MODEL] parameters={sum(p.numel() for p in model.parameters())} hidden={args.hidden} "
           f"rank={args.rank} radial_channels={args.radial_channels} cutoff={args.cutoff} "
-          f"radial_scalars={args.radial_scalars}",flush=True)
+          f"radial_scalars={args.radial_scalars} radial_species={args.radial_species} "
+          f"angular_quadrupole={args.angular_quadrupole} angular_species_rank={args.angular_species_rank} "
+          f"neighbor_backend={args.neighbor_backend}",flush=True)
     elemental_reference=fit_elemental_reference(model,train,device)
     print("[ENERGY_BASELINE] "+json.dumps(elemental_reference,ensure_ascii=False),flush=True)
     opt=torch.optim.AdamW(model.parameters(),lr=args.lr)
@@ -319,7 +359,8 @@ def main():
                 do_stress=ix in stress_selected
                 energy,force,stress=energy_force_stress(
                     model,item["z"],item["pos"],item["cell"],create_graph=True,
-                    pbc=item["pbc"],compute_stress=do_stress,image_shifts=item["image_shifts"]
+                    pbc=item["pbc"],compute_stress=do_stress,image_shifts=item["image_shifts"],
+                    edge_index=item["edge_index"],edge_shifts=item["edge_shifts"]
                 )
                 le=(energy/item["natoms"]-item["energy"]/item["natoms"]).square()
                 lf=(force-item["force"]).square().mean()
@@ -396,7 +437,10 @@ def main():
             torch.save({"state_dict":model.state_dict(),"config":{
                 "max_z":model.max_z,"hidden":args.hidden,"rank":args.rank,
                 "radial_channels":args.radial_channels,"cutoff":args.cutoff,
-                "radial_scalars":bool(args.radial_scalars)},
+                "radial_scalars":bool(args.radial_scalars),
+                "radial_species":bool(args.radial_species),
+                "angular_quadrupole":bool(args.angular_quadrupole),
+                "angular_species_rank":int(args.angular_species_rank)},
                 "history":epoch_rows+[rec],"best_epoch":best_epoch,
                 "code_version":code_version()},out)
         else:
@@ -431,6 +475,11 @@ def main():
         "data_load_seconds":load_seconds,"test_metrics":test_metrics,
         "checkpoint":str(out),"seed":args.seed,"shuffle":not args.no_shuffle,
         "effective_batch_size":args.batch_size,"stress_per_batch":args.stress_per_batch,
+        "neighbor_backend":args.neighbor_backend,"neighbor_skin_A":args.neighbor_skin,
+        "mean_directed_degree":(float(np.mean([item["edge_index"].shape[1]/item["natoms"] for item in train_cache]))
+                                if args.neighbor_backend=="sparse" and train_cache else None),
+        "radial_species":args.radial_species,"angular_quadrupole":args.angular_quadrupole,
+        "angular_species_rank":args.angular_species_rank,
         "elemental_reference_energies_eV":elemental_reference,
         "max_steps_per_epoch":args.max_steps_per_epoch,
         "radial_scalars":bool(args.radial_scalars),
