@@ -78,15 +78,18 @@ python benchmarks/compare_mattersim_scratch.py --help   # size-matched scratch c
 Li dataset (32-atom frames), sequential split 6008/751/750, seed 42, test split MAE.
 Full protocol and per-run notes: `docs/MODEL_COMPARISON.md`.
 
-| model | params | structures seen | E (eV/atom) | F (eV/Å) | S (eV/Å³) |
-|---|---|---|---|---|---|
-| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 |
-| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 |
-| MatterSim M3Gnet, from scratch | 75,593 | 60,000 | 0.00592 | 0.01648 | 0.000452 |
-| MatterSim M3Gnet, from scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000780 |
-| CHGNet, from scratch | 72,733 | 60,000 | 0.08210 | 0.04788 | 0.000893 |
-| CHGNet, from scratch | 72,733 | 10,000 | 0.17085 | 0.09682 | 0.001187 |
-| constant predictor | — | — | 0.2299 | — | — |
+| model | params | structures seen | E (eV/atom) | F (eV/Å) | S (eV/Å³) | train wall |
+|---|---|---|---|---|---|---|
+| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | ~1,400 s (35 s/epoch) |
+| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 | ~540 s |
+| MatterSim M3Gnet, from scratch | 75,593 | 60,000 | 0.00592 | 0.01648 | 0.000452 | 1,055 s |
+| MatterSim M3Gnet, from scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000780 | 195 s |
+| CHGNet, from scratch | 72,733 | 60,000 | 0.08210 | 0.04788 | 0.000893 | 3,152 s |
+| CHGNet, from scratch | 72,733 | 10,000 | 0.17085 | 0.09682 | 0.001187 | 545 s |
+| constant predictor | — | — | 0.2299 | — | — | — |
+
+Wall time is the training loop on one RTX 4090 D, batch 8, including per-epoch validation.
+For reference, inference in the APUF model costs 6.97 ms per 32-atom step (4,588 atoms/s).
 
 The v0.6.5 model without radial scalars reached 0.1067 eV/atom at the same 10k budget, and
 0.090 eV/atom training RMSE was the ceiling on a 256-frame overfit probe — the capacity
