@@ -73,16 +73,18 @@ batch 8, one RTX 4090 D. Test-split MAE; the constant predictor is the training-
 
 | budget | model | parameters | train wall s | E MAE eV/atom | E / constant | F MAE eV/Å | S MAE eV/Å³ |
 |---|---|---|---|---|---|---|---|
-| 10,000 structures | APUF-Lite v0.6.8 | 75,661 | ~540 | 0.0282 (valid) | 0.126 | 0.0306 | 0.0069 |
-| 10,000 structures | M3Gnet (scratch) | 75,593 | 195 | 0.01160 | 0.050 | 0.02560 | 0.000780 |
+| 10,000 structures | APUF-Lite v0.6.8 | 75,661 | 260 | 0.02374 | 0.103 | 0.03334 | 0.00748 |
+| 10,000 structures | M3Gnet (scratch) | 75,593 | 195 | 0.01160 | 0.050 | 0.02560 | 0.000777 |
 | 10,000 structures | constant predictor | — | — | 0.2299 | 1.000 | — | — |
-| 60,000 structures | APUF-Lite v0.6.8 | 75,661 | ~1,400 | 0.01046 | 0.045 | 0.01707 | 0.003645 |
+| 60,000 structures | APUF-Lite v0.6.8 | 75,661 | 1,425 | 0.01046 | 0.045 | 0.01707 | 0.003645 |
 | 60,000 structures | M3Gnet (scratch) | 75,593 | 1,055 | 0.00592 | 0.026 | 0.01648 | 0.000452 |
 | 60,000 structures | constant predictor | — | — | 0.2299 | 1.000 | — | — |
 
-Both models improve by roughly 2-2.5x between the 10k and 60k budgets, i.e. neither has
-saturated. The 10k APUF row is a validation number because those runs were budget ablations;
-the 60k row is the 40-epoch run reported in `TEST_REPORT_V069.md`.
+Every cell is test-split MAE on the same 750 frames. Both models improve by roughly 2x on
+energy between the 10k and 60k budgets, i.e. neither has saturated. The 10k APUF and 10k M3Gnet
+runs are short budget ablations (10 epochs of 1,000 structures); their validation energies were
+0.0282 and 0.01036 eV/atom respectively, and the 60k APUF row is the 40-epoch run reported in
+`TEST_REPORT_V069.md`.
 
 The parameter-match caveat above still applies: the totals are within 0.1% of each other, but
 on a single element part of APUF's table is unused, so "equal capacity" is a statement about

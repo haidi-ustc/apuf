@@ -10,7 +10,9 @@ model trained from random initialisation (no pretrained weights) on one RTX 4090
   test block is a contiguous later slice of the trajectory, not a random sample.
 - "Structures seen" = number of frames presented to the optimiser; both short runs see 10,000
   frames (1,250 updates at batch 8), both long runs see 60,000 frames (7,500 updates).
-- Reported errors are **test-split MAE** except where marked `valid`. Stress is converted to
+- Reported errors are **test-split MAE** throughout; validation numbers are only quoted where
+  stated explicitly (10k budget: 0.0282/0.0306/0.0069 for v0.6.8, 0.1067/0.0527/0.0209 for
+  v0.6.5). Stress is converted to
   eV/Å³ everywhere (MatterSim and CHGNet optimise it in GPa internally).
 - Every energy number must be read against the constant predictor: **0.2299 eV/atom** on test.
 
@@ -18,13 +20,13 @@ model trained from random initialisation (no pretrained weights) on one RTX 4090
 
 | model | params | structures | E (eV/atom) | F (eV/Å) | S (eV/Å³) | wall |
 |---|---|---|---|---|---|---|
-| MatterSim M3Gnet, scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000780 | 195 s |
+| MatterSim M3Gnet, scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000777 | 195 s |
 | MatterSim M3Gnet, scratch | 75,593 | 60,000 | 0.00592 | 0.01648 | 0.000452 | 1,055 s |
-| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 | ~540 s |
-| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | ~1,400 s |
+| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.02374 | 0.03334 | 0.00748 | 260 s |
+| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | 1,425 s |
 | CHGNet (dim 40, 2 conv) | 72,733 | 10,000 | 0.17085 | 0.09682 | 0.001187 | 545 s |
 | CHGNet (dim 40, 2 conv) | 72,733 | 60,000 | 0.08210 | 0.04788 | 0.000893 | 3,152 s |
-| APUF v0.6.5, no radial scalars | 75,405 | 10,000 | 0.1067 (valid) | 0.0527 | 0.0209 | ~540 s |
+| APUF v0.6.5, no radial scalars | 75,405 | 10,000 | 0.11563 | 0.05491 | 0.02161 | 249 s |
 | constant predictor | — | — | 0.2299 | — | — | — |
 
 ## Configurations
@@ -65,9 +67,13 @@ Raw evidence for every row is committed under `docs/measurements/`:
 
 | file | run |
 |---|---|
+| `apuf_v068_10k.json` | APUF-Lite v0.6.8, 10 epochs x 1,000 structures (default weights) |
 | `apuf_v068_40ep.json` | APUF-Lite v0.6.8, 40 epochs x 1,500 structures |
 | `mattersim_scratch_10k.json`, `mattersim_scratch_60k.json` | size-matched M3Gnet, both budgets |
 | `chgnet_scratch_10k.json`, `chgnet_scratch_60k.json` | size-matched CHGNet, both budgets |
+
+The v0.6.5 no-scalars row has no JSON of its own: its figures come from the run log
+`driver/results/s04_ablation/e3_b8.log` (10 epochs x 1,000 structures, radial scalars off).
 
 
 ## v0.7.0 status

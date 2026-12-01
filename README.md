@@ -79,15 +79,17 @@ Full protocol and per-run notes: `docs/MODEL_COMPARISON.md`.
 
 | model | params | structures seen | E (eV/atom) | F (eV/Å) | S (eV/Å³) | train wall |
 |---|---|---|---|---|---|---|
-| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | ~1,400 s (35 s/epoch) |
-| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 | ~540 s |
+| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | 1,425 s (36 s/epoch) |
+| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.02374 | 0.03334 | 0.00748 | 260 s |
 | MatterSim M3Gnet, from scratch | 75,593 | 60,000 | 0.00592 | 0.01648 | 0.000452 | 1,055 s |
-| MatterSim M3Gnet, from scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000780 | 195 s |
+| MatterSim M3Gnet, from scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000777 | 195 s |
 | CHGNet, from scratch | 72,733 | 60,000 | 0.08210 | 0.04788 | 0.000893 | 3,152 s |
 | CHGNet, from scratch | 72,733 | 10,000 | 0.17085 | 0.09682 | 0.001187 | 545 s |
 | constant predictor | — | — | 0.2299 | — | — | — |
 
-Wall time is the training loop on one RTX 4090 D, batch 8, including per-epoch validation.
+All rows are test-split MAE on the same 750 frames. Wall time is the training loop on one
+RTX 4090 D, batch 8, including per-epoch validation. Validation numbers for the two 10k runs,
+if you need them, are 0.0282/0.0306/0.0069 (v0.6.8) and 0.1067/0.0527/0.0209 (v0.6.5).
 The 6.97 ms / 32-atom inference figure is a v0.6.8 dense-path historical measurement, not a v0.7.0 sparse-path result.
 
 The v0.7.0 architecture has not yet been DFT-retrained or measured for accuracy; do not reuse the historical v0.6.8 numbers as v0.7.0 results. The v0.6.5 model without radial scalars reached 0.1067 eV/atom at the same 10k budget, and
