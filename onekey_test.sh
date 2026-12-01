@@ -9,7 +9,7 @@ LEAN_STATUS="NOT_AVAILABLE"
 START="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
 PES_ROOT="$(cd "$ROOT/.." && pwd)"
-PYTHON="$PES_ROOT/.venv/bin/python"
+PYTHON="${APUF_PYTHON:-$PES_ROOT/.venv/bin/python}"
 if [ -x "$PYTHON" ]; then
   if "$PYTHON" -m unittest discover -s tests -v > results/python_test.log 2>&1; then
     PY_STATUS="PASS"
