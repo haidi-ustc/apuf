@@ -56,14 +56,14 @@ CENTRAL_LEAN_CACHE="$PES_ROOT/.apuf-lean-cache"
 
 if command -v lake >/dev/null 2>&1 && command -v lean >/dev/null 2>&1; then
   echo "CENTRAL_CACHE=$CENTRAL_LEAN_CACHE" >> results/lean_cache.log
-  EXPECTED_TOOLCHAIN="$(cat "$ROOT/lean-toolchain" 2>/dev/null || true)"
+  EXPECTED_TOOLCHAIN="$(cat "$ROOT/proof/lean-toolchain" 2>/dev/null || true)"
 
   # One-time bootstrap: create an isolated APUF Lake workspace under pes/.
   # This is the only branch that downloads dependencies; it runs only when absent.
   if [ ! -d "$CENTRAL_LEAN_CACHE/.lake/packages/mathlib" ] || [ ! -f "$CENTRAL_LEAN_CACHE/lake-manifest.json" ]; then
     echo "[CACHE] Central cache missing; initializing isolated APUF cache once." >> results/lean_cache.log
     LEAN_SETUP="$PES_ROOT/setup_apuf_lean_cache.sh"
-    [ -f "$LEAN_SETUP" ] || LEAN_SETUP="$ROOT/scripts/setup_apuf_lean_cache.sh"
+    [ -f "$LEAN_SETUP" ] || LEAN_SETUP="$ROOT/proof/setup_apuf_lean_cache.sh"
     if bash "$LEAN_SETUP" online >> results/lean_cache.log 2>&1; then
       LEAN_CACHE_STATUS="CENTRAL_CACHE_INITIALIZED"
     else
@@ -91,9 +91,9 @@ if command -v lake >/dev/null 2>&1 && command -v lean >/dev/null 2>&1; then
       # Lake requires input files to be inside the active workspace root.
       # Sync only APUF's own theory sources into the isolated central workspace.
       rm -rf "$CENTRAL_LEAN_CACHE/APUF"
-      cp -a "$ROOT/APUF" "$CENTRAL_LEAN_CACHE/APUF"
-      cp "$ROOT/APUF.lean" "$CENTRAL_LEAN_CACHE/APUF.lean"
-      echo "Copied $ROOT/APUF and APUF.lean into $CENTRAL_LEAN_CACHE" >> results/lean_source_sync.log
+      cp -a "$ROOT/proof/APUF" "$CENTRAL_LEAN_CACHE/APUF"
+      cp "$ROOT/proof/APUF.lean" "$CENTRAL_LEAN_CACHE/APUF.lean"
+      echo "Copied $ROOT/proof/APUF and APUF.lean into $CENTRAL_LEAN_CACHE" >> results/lean_source_sync.log
 
       LEAN_STATUS="PASS"
       compile_lean() {
@@ -149,7 +149,7 @@ else
 fi
 
 LEAN_HYGIENE_STATUS="PASS"
-if grep -R -nE '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' APUF APUF.lean; then
+if grep -R -nE '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' proof/APUF proof/APUF.lean; then
   LEAN_HYGIENE_STATUS="FAIL"
 fi
 
@@ -218,7 +218,7 @@ cat > results/feedback-v0.6.9.md <<EOF
 - No-sorry scan is a source hygiene check, not a proof of the theorems.
 - The central cache is isolated under pes/.apuf-lean-cache and does not reuse or modify another project's Lake workspace.
 - If the central Lean cache already exists, OneKey uses it offline. If absent, the first run initializes the pinned Mathlib workspace once; later runs reuse it without downloads.
-- Before compilation, OneKey copies this version's APUF/ and APUF.lean sources inside the central workspace because Lake requires input files to be within the active workspace root.
+- Before compilation, OneKey copies this version's proof/APUF and proof/APUF.lean sources inside the central workspace because Lake requires input files to be within the active workspace root.
 - results/lean_cache.log and results/lean_source_sync.log record cache and source synchronization details.
 - If an import or theorem fails, Lean records the actual compiler error in lean_build.log.
 - With an initialized central cache, normal OneKey runs do not invoke lake update, lake build, or cache get.
@@ -288,16 +288,16 @@ include = [
     "benchmarks/benchmark_lecer.py",
     "requirements.txt",
     "requirements-apuf-data.txt",
-    "APUF.lean",
-    "APUF/Foundation/Config.lean",
-    "APUF/Geometry/RadialInvariant.lean",
-    "APUF/Geometry/Permutation.lean",
-    "APUF/Representation/LECER.lean",
-    "APUF/Representation/ApproximationBounds.lean",
-    "APUF/Representation/SpectralTail.lean",
-    "APUF/Physics/DerivativeContract.lean",
-    "APUF/Physics/ObservableBounds.lean",
-    "APUF/Complexity/LowRankBounds.lean",
+    "proof/APUF.lean",
+    "proof/APUF/Foundation/Config.lean",
+    "proof/APUF/Geometry/RadialInvariant.lean",
+    "proof/APUF/Geometry/Permutation.lean",
+    "proof/APUF/Representation/LECER.lean",
+    "proof/APUF/Representation/ApproximationBounds.lean",
+    "proof/APUF/Representation/SpectralTail.lean",
+    "proof/APUF/Physics/DerivativeContract.lean",
+    "proof/APUF/Physics/ObservableBounds.lean",
+    "proof/APUF/Complexity/LowRankBounds.lean",
     "scripts/setup_apuf_lean_cache.sh",
 
     "src/apuf_invariant.py",
@@ -309,7 +309,7 @@ include = [
     "train_apuf.py",
     "tools/compare_mattersim.py",
     "benchmarks/benchmark_apuf_invariant.py",
-    "APUF/Geometry/AngularInvariant.lean",
+    "proof/APUF/Geometry/AngularInvariant.lean",
     "docs/APUF_INVARIANT_V06.md",
     "docs/DATA_PIPELINE_MATTERSIM_V061.md",
     "references/MATTERSIM_SOURCE.txt",

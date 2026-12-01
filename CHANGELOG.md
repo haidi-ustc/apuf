@@ -2,8 +2,11 @@
 
 ## v0.6.9 — repository reorganisation
 
-- Layout split by role: `tools/` (dataset preparation, MatterSim comparison, source patch) and
-  `scripts/` (install, environment, Lean cache, PowerShell acceptance).
+- Layout split by role: `tools/` (dataset preparation, MatterSim comparison, source patch),
+  `scripts/` (install, benchmark environment, PowerShell acceptance) and `proof/` (all Lean:
+  `APUF/`, `APUF.lean`, `lakefile.lean`, `lean-toolchain` and the elan/cache helpers).
+- `proof/setup_apuf_lean_cache.sh|ps1` no longer hardcode a version directory (they pointed at
+  `APUF-Lite-v0.6.1`/`v0.6.4`, so the cache bootstrap failed on any later release).
 - Legacy material leaves the project tree entirely: the pre-0.5 `APUFLite` proofs, the
   superseded design notes and the pre-0.6.5 run artifacts now live outside the repository as
   `old/APUF-Lite-legacy-0.6.9/{lean-legacy,docs-archive,results-archive}`, still reachable in

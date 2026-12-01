@@ -8,4 +8,4 @@ lake update
 echo "[2/2] Populate Mathlib cache once"
 lake exe cache get
 echo "Running the single OneKey verification script..."
-bash onekey_test.sh
+bash "$(dirname "$0")/../onekey_test.sh"

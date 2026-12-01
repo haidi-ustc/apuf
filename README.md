@@ -6,23 +6,26 @@ with a Lean 4 theory layer and a reproducible benchmark/training harness.
 - Python model: `src/apuf_invariant.py` — permutation/rotation/translation-invariant energy
   model with radial + angular invariants, per-atom scalar readout, `76k` trainable parameters
   by default.
-- Lean 4 theory: `APUF/` (10 modules) + `APUF.lean`, built by Lake against mathlib v4.19.0.
+- Lean 4 theory: `proof/` — 10 modules under `proof/APUF/` plus `proof/APUF.lean`, built by
+  Lake against mathlib v4.19.0.
 - Training entry point: `train_apuf.py` (energy + forces + stress).
 - Tests: 57 unittest cases in `tests/`, plus Lean typechecking of every module.
 
 ## Layout
 
 ```
-APUF/               Lean 4 theory modules (Lake library `APUF`)
-APUF.lean           theory root, imports all modules
-lakefile.lean       Lake package definition (version must match VERSION)
-lean-toolchain      Lean toolchain pin (leanprover/lean4:v4.19.0)
+proof/              Lean 4 layer (self-contained Lake package)
+proof/APUF/         theory modules (Lake library `APUF`)
+proof/APUF.lean     theory root, imports all modules
+proof/lakefile.lean package definition (version must match VERSION)
+proof/lean-toolchain pinned toolchain (leanprover/lean4:v4.19.0)
+proof/setup_*.sh    elan bootstrap and the isolated mathlib cache helpers
 src/                model, data pipeline, stress convention, low-rank and LECER helpers
 tests/              unit tests (model, data, stress, sampler, training)
 benchmarks/         APUF-invariant, LECER and MatterSim-comparison benchmarks
 train_apuf.py       training entry point
 tools/              dataset preparation, MatterSim comparison, source patching helpers
-scripts/            install / environment / Lean-cache / onekey (PowerShell) scripts
+scripts/            install / benchmark-environment / PowerShell acceptance scripts
 docs/               design notes, measurements and the v0.6.9 test report
 results/            generated outputs (see results/README.md)
 references/         MatterSim source snapshot used by the benchmark documentation
@@ -41,9 +44,10 @@ source ../.venv/bin/activate
 Lean needs elan and a warm mathlib cache:
 
 ```bash
-bash scripts/setup_lean_once.sh
-bash scripts/setup_apuf_lean_cache.sh online   # once, with network
-bash scripts/setup_apuf_lean_cache.sh          # offline afterwards
+bash proof/setup_lean_once.sh                    # elan + pinned toolchain
+bash proof/setup_apuf_lean_cache.sh online       # once, with network
+bash proof/setup_apuf_lean_cache.sh              # offline afterwards
+cd proof && lake build                            # typecheck the theory
 ```
 
 ## Train

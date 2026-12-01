@@ -5,6 +5,9 @@ pretrained checkpoint. Install it in an isolated MatterSim environment and
 provide its pretrained checkpoint path to enable that comparison.
 """
 from __future__ import annotations
+
+import sys as _sys, pathlib as _pathlib
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
 import argparse, json, time
 from pathlib import Path
 import numpy as np
