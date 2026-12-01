@@ -1,0 +1,84 @@
+{
+  "source": {
+    "commit": "9a997fafd0b1aa918f2e3f9da1e78a0686980536",
+    "tag": "v0.7.2-baseline",
+    "VERSION": "0.7.2",
+    "manifest": "Driver compared per-file MD5s for the 135-file source manifest with the archive host. That host also had results-1/, a copy of its build logs. The deliberate packaging difference is examples/Li.xyz: 32 frames here, the full Li trajectory in the source package.",
+    "identity_basis": "Content comparison with the archived source package. The archived training process did not record its Git HEAD."
+  },
+  "checkpoint": {
+    "path": "results/three_model_common_v072/apuf/apuf.pt",
+    "sha256": "1a35429f40570c9e5ce92a9abfe74a646403f45379d30a1164df828d505547fd",
+    "parameters": 80601,
+    "code_version": "0.7.2",
+    "best_epoch": 22,
+    "epochs_trained": 40,
+    "keys": ["state_dict", "config", "history", "best_epoch", "code_version"],
+    "config": {
+      "max_z": 118, "hidden": 64, "rank": 8, "radial_channels": 4,
+      "cutoff": 5.0, "radial_scalars": true, "radial_species": true,
+      "angular_quadrupole": true, "angular_species_rank": 4
+    }
+  },
+  "dataset": {
+    "path": "../data/Li.xyz",
+    "sha256": "26b790601a03dc28a8ff6c334ee0546746519714dbaa11c0b85d15c08ecb1f12",
+    "frames": 7509,
+    "atom_counts": [8, 12, 16, 32],
+    "elements": ["Li"]
+  },
+  "split": {
+    "directory": "results/three_model_common_v072/split",
+    "manifest": "results/three_model_common_v072/split/dataset_manifest.json",
+    "method": "sequential",
+    "split_seed_in_manifest": 42,
+    "sha256_evidence": "Only prefix and suffix of each digest were supplied by the driver. Null means the full digest is unavailable here.",
+    "train": {"file": "train.extxyz", "frames": 6007, "atom_counts": [16, 32], "sha256": null, "sha256_prefix": "47290ef2", "sha256_suffix": "dbf3"},
+    "valid": {"file": "valid.extxyz", "frames": 751, "atom_counts": [16], "sha256": null, "sha256_prefix": "dfbcf835", "sha256_suffix": "2b4f"},
+    "test": {"file": "test.extxyz", "frames": 751, "atom_counts": [8, 12, 16], "sha256": null, "sha256_prefix": "79a3261f", "sha256_suffix": "b832"},
+    "composition_holdout": ["Li8", "Li12"]
+  },
+  "environment": {
+    "archived_training": {
+      "source": ["results/three_model_common_v072/README.md", "results/three_model_common_v072/apuf/training_timing.json"],
+      "repo": "0.7.2", "python": "3.10.19", "torch": "2.9.1+cu128", "cuda_build": "12.8",
+      "gpu": "NVIDIA GeForce RTX 4090 D", "ase": "3.24.0", "mattersim": "1.2.0",
+      "torch_geometric": "2.7.0", "chgnet": "0.4.2", "complete_environment_lock": null
+    },
+    "measurement_target": {"repo": "0.7.2", "python": "3.9", "torch": "2.2.0+cu121", "cuda_build": "12.1"},
+    "coding_box": {"python": "3.14", "torch": null, "numpy": null, "ase": null, "lean": null}
+  },
+  "archived_run_claims": {
+    "source": ["results/three_model_common_v072/three_model_common_v072.log", "results/three_model_common_v072/apuf/training_timing.json"],
+    "seed": 42, "skin_A": 0.5, "backend": "sparse", "builder": "ase",
+    "lambda_energy": 1.0, "lambda_force": 1.0, "lambda_stress": 0.1, "stress_loss_unit": "GPa",
+    "stress_per_batch": 8, "batch_size": 8, "max_steps_per_epoch": 1500,
+    "initial_lr": 0.0005, "gradient_clip": 1.0, "tf32": "off",
+    "selection": "first minimum normalized validation E/F/S score"
+  },
+  "status": {
+    "source_identity_driver": "PASS",
+    "archived_checkpoint_load_driver": "PASS",
+    "archived_split_identity_driver": "PASS",
+    "archived_test_energy_force_nine_entry_stress_driver": "PASS",
+    "baseline_suite_101_tests_driver": "PASS",
+    "full_split_digests_here": "BLOCKED",
+    "exact_environment_lock": "BLOCKED",
+    "legacy_training_settings_verified_from_payload": "INCONCLUSIVE",
+    "driver_constant_definition": "INCONCLUSIVE",
+    "new_checkpoint_tests": "NOT_RUN",
+    "three_split_evaluation_here": "BLOCKED",
+    "six_component_stress": "NOT_RUN"
+  },
+  "unresolved": [
+    "Training seed (distinct from the manifest split seed).",
+    "Training neighbor skin, backend and graph builder.",
+    "Run loss weights, stress unit and stress sampling.",
+    "Training arithmetic precision, effective TF32 state and determinism.",
+    "Run Git commit and dirty flag.",
+    "Remaining run settings (optimizer, clipping, scheduler, sampler, batch and step budget, selection rule and score scales) are absent from the five-key payload. Sidecars and source document the protocol.",
+    "No complete training environment export, GPU driver or clocks/power record.",
+    "Full SHA-256 values for the three split files need the external files or driver's digest list.",
+    "The driver has not supplied the fitting formula for 0.103190 eV/atom."
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "status": "BLOCKED",
+  "reason": "The checkpoint, three split files and measurement runtime are external. The command in BASELINE.md replaces this record with all three measured splits.",
+  "splits": null,
+  "prior_test_evidence": {
+    "source": "Driver evaluation of the archived checkpoint on the sequential holdout",
+    "energy_mae_eV_atom": 0.0067907301,
+    "force_mae_eV_A": 0.020318933,
+    "frame_weighted_force_diagnostic_eV_A": 0.02166740,
+    "archived_stress_mae_eV_A3": 0.0007569453,
+    "archived_stress_mae_GPa": 0.1212761,
+    "six_component_stress_mae_eV_A3": null,
+    "driver_constant_mae_eV_atom_definition_unresolved": 0.103190
+  }
+}

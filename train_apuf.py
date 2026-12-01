@@ -1,13 +1,14 @@
 """APUF-Invariant training: shuffled coverage, epoch-only logs, cached tensors and balanced task sampling."""
 from __future__ import annotations
 import argparse, json, random, time, csv
+import subprocess
 from pathlib import Path
 import numpy as np
 import torch
 
 GPA_PER_EV_A3 = 160.21766208  # 1 eV/A^3 in GPa
 from src.apuf_invariant import APUFInvariant, energy_force_stress
-from src.data_pipeline import load_ase_atoms, prepare_dataset
+from src.data_pipeline import _sha256, load_ase_atoms, prepare_dataset
 
 
 def code_version():
@@ -15,6 +16,61 @@ def code_version():
         return (Path(__file__).resolve().parent/"VERSION").read_text(encoding="utf-8").strip()
     except OSError:
         return None
+
+
+def git_identity(directory):
+    def read_git(*args):
+        try:
+            return subprocess.check_output(
+                ["git", "--no-optional-locks", *args], cwd=directory,
+                stderr=subprocess.DEVNULL, timeout=2).strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    commit = read_git("rev-parse", "--verify", "HEAD")
+    status = read_git("status", "--porcelain")
+    return {"commit": commit.decode("ascii") if commit else "unknown",
+            "dirty": bool(status) if status is not None else "unknown"}
+
+
+def file_identity(filename):
+    if filename is None:
+        return None
+    path = Path(filename).absolute()
+    try:
+        digest = _sha256(path)
+    except OSError:
+        digest = "unknown"
+    return {"path": str(path), "sha256": digest}
+
+
+def checkpoint_provenance(args, git, model):
+    parameter = next(model.parameters())
+    return {
+        "git": git, "package_version": code_version() or "unknown", "seed": args.seed,
+        "neighbor_skin_A": args.neighbor_skin, "neighbor_backend": args.neighbor_backend,
+        "neighbor_builder": args.neighbor_builder,
+        "loss": {"lambda_energy": args.lambda_energy, "lambda_force": args.lambda_force,
+                 "lambda_stress": args.lambda_stress, "stress_loss_unit": args.stress_loss_unit,
+                 "stress_per_batch": args.stress_per_batch},
+        "precision": {"dtype": str(parameter.dtype), "device": str(parameter.device),
+                      "tf32_requested": args.tf32,
+                      "matmul_allow_tf32": torch.backends.cuda.matmul.allow_tf32,
+                      "cudnn_allow_tf32": torch.backends.cudnn.allow_tf32},
+        "split": {name: file_identity(getattr(args, name)) for name in ("train", "valid", "test")},
+        "max_train": args.max_train,
+        "selection": {"split": "valid", "rule": "first minimum mean of scaled available MAEs",
+                      "score_energy_scale": args.score_energy_scale,
+                      "score_force_scale": args.score_force_scale,
+                      "score_stress_scale": args.score_stress_scale, "stress_unit": "eV_A3",
+                      "stress_aggregation": "all nine tensor entries"},
+    }
+
+
+def load_checkpoint(path, device):
+    checkpoint = torch.load(path, map_location=device, weights_only=False)
+    checkpoint.setdefault("provenance", None)
+    return checkpoint
 
 
 def stamp():
@@ -189,11 +245,14 @@ def training_sample_loss(model, item, do_stress, batch_n, stress_n,
     return loss,le,lf,ls
 
 
-def evaluate(model, cache, device):
+def evaluate(model, cache, device, include_symmetric_stress=False):
     """Aggregate errors on device and synchronize only once per split."""
     e_sum=torch.zeros((),device=device)
     f_sum=torch.zeros((),device=device)
     s_sum=torch.zeros((),device=device)
+    if include_symmetric_stress:
+        six_sum = torch.zeros((), device=device, dtype=torch.float64)
+        row, col = torch.triu_indices(3, 3, device=device)
     e_count=f_count=s_count=0
     model.eval()
     for item in cache:
@@ -209,15 +268,21 @@ def evaluate(model, cache, device):
         e_count+=1
         f_count+=item["force"].numel()
         if item["stress"] is not None and stress is not None:
-            s_sum=s_sum+(stress.detach()-item["stress"]).abs().sum()
+            error = (stress.detach()-item["stress"]).abs()
+            s_sum=s_sum+error.sum()
             s_count+=item["stress"].numel()
+            if include_symmetric_stress:
+                six_sum = six_sum + error[row, col].sum(dtype=torch.float64)
     sync(device)
-    return {
+    metrics = {
         "energy_mae_eV_atom":float((e_sum/max(e_count,1)).item()),
         "force_mae_eV_A":float((f_sum/max(f_count,1)).item()),
         "stress_mae_eV_A3":float((s_sum/max(s_count,1)).item()) if s_count else None,
         "stress_mae_GPa":float((s_sum/max(s_count,1)).item())*GPA_PER_EV_A3 if s_count else None,
     }
+    if include_symmetric_stress:
+        metrics["stress_mae_six_eV_A3"] = six_sum.item() / (6 * (s_count // 9)) if s_count else None
+    return metrics
 
 
 class CoverageShuffle:
@@ -325,6 +390,7 @@ def build_arg_parser():
 def main():
     ap=build_arg_parser()
     args=ap.parse_args()
+    git = git_identity(Path(__file__).resolve().parent)
     if args.batch_size<1: ap.error("--batch-size must be >=1")
     if args.grad_clip<0: ap.error("--grad-clip must be >=0")
     if args.stress_per_batch is None:
@@ -417,6 +483,7 @@ def main():
           f"angular_quadrupole={args.angular_quadrupole} angular_species_rank={args.angular_species_rank} "
           f"neighbor_backend={args.neighbor_backend}",flush=True)
     elemental_reference=fit_elemental_reference(model,train,device)
+    provenance = checkpoint_provenance(args, git, model)
     print("[ENERGY_BASELINE] "+json.dumps(elemental_reference,ensure_ascii=False),flush=True)
     opt=torch.optim.AdamW(model.parameters(),lr=args.lr)
     scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -555,7 +622,7 @@ def main():
                 "angular_quadrupole":bool(args.angular_quadrupole),
                 "angular_species_rank":int(args.angular_species_rank)},
                 "history":epoch_rows+[rec],"best_epoch":best_epoch,
-                "code_version":code_version()},out)
+                "code_version":code_version(),"provenance":provenance},out)
         else:
             stale+=1
         rec["early_stopped"]=stale>=args.patience
@@ -572,7 +639,7 @@ def main():
     training_wall=time.perf_counter()-train_start
     # Always report test metrics from the best validation checkpoint.
     if out.exists():
-        best_ckpt=torch.load(out,map_location=device,weights_only=False)
+        best_ckpt=load_checkpoint(out,device)
         model.load_state_dict(best_ckpt["state_dict"])
     test_metrics=evaluate(model,test_cache,device) if test_cache else None
     total_seconds=time.perf_counter()-total_start
