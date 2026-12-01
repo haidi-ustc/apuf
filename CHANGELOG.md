@@ -10,11 +10,10 @@
 - CHGNet comparator now fits AtomRef on train-only structures and uses the same CoverageShuffle sample sequence as APUF/MatterSim.
 - Added `benchmarks/compare_three_models.py` for sequential cross-environment APUF/MatterSim/CHGNet runs and unified test metrics.
 - Added stress unit conversion and comparison protocol tests.
+- Stage s14 freezes the v0.7.2 source and metric definitions, adds optional run provenance to trainer checkpoints, and adds an offline three-split reproduction command.
 
 
 ## Unreleased — v0.7.1 candidate (S1–S3 code; not yet accepted)
-
-- Stage s14 freezes the v0.7.2 source and metric definitions, adds optional run provenance to trainer checkpoints, and adds an offline three-split reproduction command.
 
 Version strings stay at 0.7.0 until the driver's measurements pass the s10 rev-2 acceptance gate.
 

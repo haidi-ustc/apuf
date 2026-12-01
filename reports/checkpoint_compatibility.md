@@ -4,7 +4,7 @@
 |---|---|---|
 | `state_dict` | Driver loaded all trained tensors strictly with the frozen constructor, 80,601 parameters. | PASS |
 | `config` | Supplies cutoff 5 Å and all nine saved architecture arguments listed in the provenance JSON. Constructor supplies decay 2.0, image range 1, alpha 0.25. For pre-v0.7 flags missing from config, `model_from_config` disables the corresponding features. | PASS |
-| `history`, `best_epoch` | History through the saved improvement, epoch 22. Sidecar logs continue through epoch 40. | PASS |
+| `history`, `best_epoch` | History through the saved improvement, epoch 22. The sidecar logs 32 epochs and marks epoch 32 as early-stopped. The budget was 40 epochs. | PASS |
 | `code_version` | 0.7.2. Source anchor comes from the driver’s manifest comparison. | PASS |
 | Git, training seed | Absent. Seed defaults to 42 in the trainer. The seed and Git state of the saved weights cannot be recovered on load. | INCONCLUSIVE |
 | Graph and skin | Caller supplies sparse edges, ASE builder and skin 0.5 Å from the run log. Without edges the model runs dense. Cache helper defaults to sparse/ASE/0.5 Å, trainer CLI to sparse/ASE/0.001 Å. | INCONCLUSIVE |

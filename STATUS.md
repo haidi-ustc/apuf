@@ -1,8 +1,10 @@
 # Stage s14 status
 
-| Date (UTC) | Phase | Owner | Gate |
-|---|---|---|---|
-| 2026-12-01 | Phase 0, M0 baseline freeze | Development agent (source), measurement driver (execution) | PASS (M0) |
+| Date (UTC) | Phase | Owner |
+|---|---|---|
+| 2026-12-01 | Phase 0, M0 baseline freeze | Development agent (source), measurement driver (execution) |
+
+**Gate 0: PASS on provenance, load and reproduction; two deliverables outstanding (training-host environment lock, owner acceptance of the task-2 substitute)**
 
 The driver reproduced the archived test energy, force and nine-entry stress with two independent evaluation paths. The three-split report includes full split digests, six-component stress and the train-centred constant. The split-centred diagnostic accounts for the earlier constant discrepancy. [Measured baseline and limits](BASELINE.md)
 
@@ -14,4 +16,12 @@ The driver reproduced the archived test energy, force and nine-entry stress with
 | Lean typecheck with `lake env lean` | PASS, 10 modules plus `APUF.lean` (11/11) |
 | Lean `sorry` / `admit` scan | PASS |
 
-**Next action (development agent)** — Start PLAN.md Phase 1, physics contract hardening.
+## Blockers and deferred work
+
+| Item | Status | Evidence or action |
+|---|---|---|
+| Training-host environment lock | BLOCKED | The archive has no export. The driver locked the reproduction host. [Reproduction lock](reports/environment_lock_reproduction.txt) |
+| PLAN §4 task-2 substitute | Pending owner acceptance | Review the sidecars and the precision of the epoch-22 validation and test comparisons. [Basis and limits](BASELINE.md) |
+| Per-frame test predictions (PLAN §3.3) | Deliberately deferred | This freeze retains aggregate errors. Per-frame predictions remain a separate output for paired comparisons. |
+
+**Next action** — The driver reruns the reviewed code on a clean checkout and commits its output. The owner reviews the task-2 substitute before proceeding to Phase 1.

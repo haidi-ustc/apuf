@@ -19,6 +19,7 @@ def code_version():
 
 
 def git_identity(directory):
+    """Git discovers the enclosing repository, including the host repo of a vendored APUF."""
     def read_git(*args):
         try:
             return subprocess.check_output(
@@ -69,6 +70,8 @@ def checkpoint_provenance(args, git, model):
 
 def load_checkpoint(path, device):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
+    if not isinstance(checkpoint, dict):
+        raise TypeError("expected checkpoint payload to be a dict, got " + type(checkpoint).__name__)
     checkpoint.setdefault("provenance", None)
     return checkpoint
 
@@ -484,6 +487,9 @@ def main():
           f"neighbor_backend={args.neighbor_backend}",flush=True)
     elemental_reference=fit_elemental_reference(model,train,device)
     provenance = checkpoint_provenance(args, git, model)
+    if args.data:
+        provenance["split"].update(data=args.data, split_method=args.split_method,
+                                   split_method_used=report["split_method_used"], split_seed=args.seed)
     print("[ENERGY_BASELINE] "+json.dumps(elemental_reference,ensure_ascii=False),flush=True)
     opt=torch.optim.AdamW(model.parameters(),lr=args.lr)
     scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(

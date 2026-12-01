@@ -1,0 +1,164 @@
+# v0.7.2 source identity — per-file MD5 manifest
+#
+# What this is: the digest of every file in the archived v0.7.2 source package tree
+# (the tree that produced the archived three-model run). The lines below are that tree;
+# they are an archive-side record, not a digest of the current checkout.
+#
+# Method: md5sum over every regular file except .git/ and *.pyc on both hosts, sorted by path,
+# then compared. Archive tree: 184 files, of which 49 are the archive host's own results-1/
+# build-log copy and are not part of the source tree; the remaining 135 are listed here.
+#
+# At the baseline commit 9a997fa this checkout differed from the archive in exactly one file,
+# examples/Li.xyz: the archive carried a 23 MB copy of the full Li trajectory there
+# (md5 578daac40e44b5a8e062bee16be302ac) while this repository keeps the 32-frame example
+# (md5 6a215290e868a64b4cdbf59fb5477d89). All other shared files were byte-identical at that commit.
+#
+# Files changed by the later s14 commits (archive md5 -> current md5), listed so the manifest
+# cannot be mistaken for a digest of HEAD:
+#   ./.gitignore: e9724d7a11a02e5c9b0588d883fa1455 -> ea324117b5497b32525c4c622c85076d  (s14c: references/ ignored)
+#   ./CHANGELOG.md: a997ba5aa8fab5811140056e6279ba87 -> 58c4d28fda5461eab127e4cb5f8bf009  (s14: v0.7.2 changelog entries)
+#   ./train_apuf.py: ca4473b0da686e6c5b8b71b774a6574d -> ff7b90a986cefe6604916a78bed98780  (s14: optional provenance payload, evaluate(include_symmetric_stress))
+#
+# Files in the archive tree that are deliberately not in this repository (data, run output and
+# third-party archives; all gitignored or outside the source tree): references/*.tar.gz, results/*
+# logs and feedback files, results/li_auto_split/*, results/three_model_common_v072/{apuf/*.pt,
+# split/*.extxyz}.
+#
+# What this does NOT prove: the archive host had no git history, so this manifest identifies files,
+# not a commit. It is the only available tie between the archived run and the baseline commit.
+#
+e9724d7a11a02e5c9b0588d883fa1455  ./.gitignore
+a997ba5aa8fab5811140056e6279ba87  ./CHANGELOG.md
+2e96f27c5c766825cf2942727dd34844  ./README.md
+2d4f6c7130ed0d0b3bf1439af687853d  ./VERSION
+1077e86a5985ae028c7e7188c386539c  ./benchmarks/benchmark_apuf_invariant.py
+e1ab5ebb8ec65f962baa5d8ae5da0740  ./benchmarks/benchmark_lecer.py
+edde21750edf06c470a42b153cf58e28  ./benchmarks/compare_chgnet_scratch.py
+9524a617fce11d350ca26dc094d0b3a9  ./benchmarks/compare_mattersim_scratch.py
+667468b9a177ab99bc54ed7d83f5e5e4  ./benchmarks/compare_three_models.py
+74c2ce7e7289050b3488a8763b3164e5  ./docs/APUF_INVARIANT_V06.md
+b2bf5e0e57e818ab54820d073b33bdcf  ./docs/CAPACITY_V066.md
+8579f6a1a281446539ae2c463d3259b8  ./docs/DATA_PIPELINE_MATTERSIM_V061.md
+20e0e8ba7dabee5e31dddf5218dcf28e  ./docs/FORCE_STRESS_TRAINING.md
+d276316fab094974781aea9a5d094589  ./docs/GEOMETRY_AND_SPARSE_V070.md
+97391d2a142aa4cd79037b036a92c127  ./docs/MATTERSIM_COMPARISON.md
+8834fe7cdee2d0d9bf10a4d12314e0eb  ./docs/MODEL_COMPARISON.md
+5db2cd422a606ac65c22da02ab229959  ./docs/PROFILING_V065.md
+18f7cf00c1c2498be6c1e549ac63ec58  ./docs/README.md
+97f6e274ee86f348a3ea788ae25644fe  ./docs/TEST_REPORT_V069.md
+46b98c9677f01466ed29545466644246  ./docs/THREE_MODEL_FAIR_COMPARISON_V072.md
+a6067bd65898c0889a336b1808513b11  ./docs/TRAINING_OPTIMIZATION_V064.md
+f17f9724b9851e952f7c4b1febfecc5a  ./docs/measurements/apuf_v068_40ep.json
+c8f0c208ab4682478074cef50ae0ce7f  ./docs/measurements/chgnet_scratch_10k.json
+dc725e2c30049eec5f94117b4917b4ff  ./docs/measurements/chgnet_scratch_60k.json
+a9f5ff1154bce633790b7ab3c51d3962  ./docs/measurements/mattersim_scratch_10k.json
+78410bbab91042eb6890a2c23aaea67f  ./docs/measurements/mattersim_scratch_60k.json
+578daac40e44b5a8e062bee16be302ac  ./examples/Li.xyz
+83680d84876bcbbabf85cc1e92117b45  ./onekey_test.sh
+1f34bce3e8a2cd73d5aa27141df2eaf5  ./proof/APUF.lean
+1f635eeafd6cbb35ae1bb5a03b5ee09d  ./proof/APUF/Complexity/LowRankBounds.lean
+eafe48d9c69862ee218cb7702425b911  ./proof/APUF/Foundation/Config.lean
+04126589d9257527f04033b0bb6d425b  ./proof/APUF/Geometry/AngularInvariant.lean
+3e3e6f2605900196cfc2858ce15bf11a  ./proof/APUF/Geometry/Permutation.lean
+98a1bcd2d473fe4424dcf7c24968d09b  ./proof/APUF/Geometry/QuadrupoleInvariant.lean
+4c95460eacab7249012f86b2266eabec  ./proof/APUF/Geometry/RadialInvariant.lean
+2bad338e6d015d8eb6ad94a8020e42c9  ./proof/APUF/Physics/DerivativeContract.lean
+a2f6c5b691b005c43b4869df9799200e  ./proof/APUF/Physics/ObservableBounds.lean
+fa4c3a7ea035fdb8531c60ff097458f6  ./proof/APUF/Representation/ApproximationBounds.lean
+ef270f65cc033746b1442c8140f933f3  ./proof/APUF/Representation/LECER.lean
+6b2c00fe2bfe5a45df29286d3819afa0  ./proof/APUF/Representation/SpectralTail.lean
+ae7a9a5911e997e5c80d7b25be8b855b  ./proof/lakefile.lean
+527d7330443676a30904a26e98443833  ./proof/lean-toolchain
+4e1dc16b22c237ed88bfc82efdacdfc7  ./proof/setup_apuf_lean_cache.ps1
+2f2c13295f049097befe1254ef21d974  ./proof/setup_apuf_lean_cache.sh
+708c48ab16d8ac72894309c16d4e307f  ./proof/setup_lean_once.sh
+fdc1d338c93d40f2adc8ed8d0b78a597  ./references/chgnet-source-audit.tar.gz
+4dfb07319f6d594092f3eaa7fa48d787  ./references/mattersim-source.tar.gz
+1fbe4bbf08d945931734c7dafe3e0263  ./requirements-apuf-data.txt
+43018ddddf5d6e915414e85c0abbf04e  ./requirements.txt
+6714c8bf4c6901ec29beb815a226bef5  ./results/README.md
+ee39a96451e81b0e805923f41166cc91  ./results/apuf_invariant_benchmark.log
+d41d8cd98f00b204e9800998ecf8427e  ./results/apuf_invariant_benchmark_stderr.log
+8feb10eb41559785d2452053aabd068b  ./results/benchmark_cli_help.log
+bdae2a399b153d6bb685280dc792c95b  ./results/benchmark_smoke.log
+d41d8cd98f00b204e9800998ecf8427e  ./results/benchmark_stderr.log
+d571235f9832195c212f76ae595e5f73  ./results/chgnet_runtime_status.log
+b01d2f6839fe4da3932c758c7d9e113a  ./results/compare_mattersim_help.log
+aab03d573e152113ba4f4eb0d371c4f7  ./results/compare_protocol_status.log
+68963e6d1c2fe2b96957e6926fd7d0b2  ./results/compare_three_models_help.log
+37e1a5e004a45d0b3da43434ed68f9c6  ./results/data_split_smoke.log
+ae8376fe4d921b3c9e5d862025b2593b  ./results/environment_limits.log
+3b86bdc3ff62e0ae42aae32b27c6bb7e  ./results/feedback-v0.6.9.json
+40d477c8da1b0cda2292991da4d1910a  ./results/feedback-v0.6.9.md
+9e08c40e2737cd2862c77cbdc7456a14  ./results/feedback-v0.7.0.json
+95c34bb1b788228a333ab85f7c8ede96  ./results/feedback-v0.7.0.md
+9b112f7959ac927c051f86f6026e16a5  ./results/feedback-v0.7.2.json
+c678eed5cde33fcf5a6b29069619af76  ./results/feedback-v0.7.2.md
+eaf850f7580e543253ad7954be1796d8  ./results/gpu_diagnostics.log
+2ed154208f7f9d4d66e90423094903c9  ./results/lean_build.log
+fe61e97ac40a577c485121571eca9a35  ./results/lean_cache.log
+b3c2223686382632a5798aa18ab0a6c5  ./results/lean_source_sync.log
+42cb41e95e896d2ba2f72f69261280fd  ./results/li_auto_split/dataset_manifest.json
+f1b12b1a75dfda5b92d1169240e68f11  ./results/li_auto_split/test.extxyz
+2ac61e307f8dd8abb9a4130a3ebf8ea9  ./results/li_auto_split/train.extxyz
+2f6838bdef185ebacfbb30b408cc7274  ./results/li_auto_split/valid.extxyz
+6025c81d6978801db68e3833caeaa1b2  ./results/mattersim_runtime_status.log
+4d9808ff56c38088732345efa9a4fa25  ./results/python_compile.log
+4b64347f19be772944f33f876e744f56  ./results/python_test.log
+e5324cd14e3c5239357194bbe8d8ee08  ./results/python_test_core.log
+a1f038d3d606b4c1e5fbde455ef4f93e  ./results/sparse_dense_benchmark.log
+2bc0f5ff1b1d7c2b0da8e71e46fa1f90  ./results/three_model_common_v072/README.md
+a7c9cabf88ff129211e606b4e483546f  ./results/three_model_common_v072/apuf/apuf.pt
+9842bc47a3e59091d640e0fb6472ff92  ./results/three_model_common_v072/apuf/apuf.pt.training.csv
+e644311b43f15e286b95ae1e6ec84958  ./results/three_model_common_v072/apuf/apuf.pt.training.jsonl
+38f7d875f8b78bae5a979fa9d30f8963  ./results/three_model_common_v072/apuf/train.log
+d9e7ec7bd7b255b6f5d7398739a0e802  ./results/three_model_common_v072/apuf/training_timing.json
+10e23bf404e001fa9858ef400e07e23b  ./results/three_model_common_v072/chgnet.json
+cee28a4fe7bbd4e41e42b03a71791f26  ./results/three_model_common_v072/chgnet.log
+5161bff71f46fd63695d7360c01948a6  ./results/three_model_common_v072/mattersim.json
+ba6ada0bdb9b23793a97cdfafa8e3a7b  ./results/three_model_common_v072/mattersim.log
+819ad35c161ebef9c460753bb0764422  ./results/three_model_common_v072/split/dataset_manifest.json
+b7af7a4815231c9f88992b245f2b669f  ./results/three_model_common_v072/split/test.extxyz
+6501331b6e5428c2086062be50bbe0e1  ./results/three_model_common_v072/split/train.extxyz
+d19b86d440fc1e5de6cd4d2e08a60e45  ./results/three_model_common_v072/split/valid.extxyz
+72dc333bdf3124443b96716642f0a47f  ./results/three_model_common_v072/three_model_common_v072.log
+9099c0123348854974c6acb7cb4aea77  ./results/three_model_common_v072/three_model_comparison.json
+2a8efa3e2dd05e2059e8353bd0adbbf8  ./results/train_cli_help.log
+1e57a7faec226cf16307ada4ffcaaafa  ./results/training_smoke.log
+8b45984f761644edb46260d23ad74eb8  ./scripts/README.md
+8ba47638b96e6bbc4d612d88884ada78  ./scripts/finetune_mattersim.sh
+f7e376846aaa22a8771523761f7a5eb7  ./scripts/install_apuf.sh
+ab8550f0bdd7df8dbff6a68bbacdfc59  ./scripts/onekey_test.ps1
+2bca525cb6db26e45e26f0a372764f2c  ./scripts/setup_apuf_benchmark_env.sh
+0389921e4ef49409188ed515bc28ffc4  ./scripts/setup_chgnet_env.sh
+873bc8695cdbe27c7f201b6ff21854c5  ./scripts/setup_lean_once.ps1
+e85849b99ee0d866034d17b66d69d596  ./src/apuf_invariant.py
+c21a81c620d44e89f55aed0bafa70627  ./src/apuf_lite.py
+72fccc85566dbd494b699a8a496433e6  ./src/data_pipeline.py
+f40263fdedd377ba6f3a5583233f6b8d  ./src/low_rank_tools.py
+abca309f3f9c2a3fbfcf536b36aa9ebb  ./src/neighbors.py
+775dcc107250aa28eb71efcffe543346  ./src/stress_convention.py
+a7a64c19d6f0be4235ff851e85acc926  ./src/torch_lecer.py
+01ea0d230a4b12703652ad3f258cffcd  ./tests/apuf_v065_reference.py
+dad2fccada60d57fdd52423dd7fda655  ./tests/test_apuf_invariant.py
+89913b719a30b4f6a19aa07b5caeb2a6  ./tests/test_data_pipeline.py
+fa95d1aa66fb3c12e34d15de9ac7dc2d  ./tests/test_diagnose_v071.py
+880e8776c5063f38591e55ef54cf37ad  ./tests/test_elemental_baseline.py
+f43a10fe5d48f59128108a2ac1152877  ./tests/test_low_rank_tools.py
+f3f8d69f4f055339cf213a012efb6a76  ./tests/test_neighbor_builder.py
+fb48aa94417e83d154dcb2f65923ad7a  ./tests/test_numpy_neighbor_builder_v071.py
+482da0b406e4b8624fb103984e9a9e0c  ./tests/test_properties.py
+382c9913902006287cd4009b5a5de847  ./tests/test_radial_scalars.py
+089340b40a60bbc04a71f5558870c84f  ./tests/test_sparse_geometry_v070.py
+7f7c4600de13adeba705eec009de81cd  ./tests/test_stress_convention.py
+dd0e3e4e94f2b69ab38dc30aeebbf7aa  ./tests/test_stress_loss_units.py
+13bdda5147d8a6a9be2164a12b4f291f  ./tests/test_three_model_protocol.py
+852c9c18a1d7b0a8cff84e80785aff93  ./tests/test_torch_training.py
+7b1f4711e21f527c66053712b0ff73c1  ./tests/test_training_sampler.py
+5599691d03b1a84667e304e01f291ae9  ./tests/test_training_skin_v071.py
+d737072cf1944f1f3040beb77abed56b  ./tools/README.md
+3c2f844b5090dd0b1d74fb244586d160  ./tools/compare_mattersim.py
+b3677958a05fa62238f016e0a2c3730c  ./tools/diagnose_v071.py
+ea8dcb65edbc7679e4ec97e1918b6bd1  ./tools/patch_mattersim_source.py
+6c79d3c6f507403f3aa27a6983980322  ./tools/prepare_dataset.py
+ca4473b0da686e6c5b8b71b774a6574d  ./train_apuf.py

@@ -1,0 +1,407 @@
+\documentclass[UTF8,11pt,a4paper]{ctexart}
+
+\usepackage{amsmath,amssymb,bm,mathtools,geometry,hyperref,enumitem}
+
+\geometry{margin=23mm}
+
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+
+\title{APUF-Lite v0.7.2 数学理论与形式化验证说明}
+
+\author{APUF-Lite Research Notes}
+
+\date{2026-12-01}
+
+\begin{document}\maketitle
+
+\begin{abstract}本文对应 APUF-Lite v0.7.2 的可执行实现，推导其周期局部几何、径向表示、一阶与二阶角度不变量、能量导数、应力单位统一及 Lean 证明边界。本文不将低阶 Gram 描述符宣称为完整 ACE 基或完整等变网络。\end{abstract}
+
+\tableofcontents\newpage
+
+\section{摘要与版本边界}
+
+本文对应 APUF-Lite v0.7.2。它不是一套脱离代码的抽象新理论，而是对当前可执行模型、训练目标、数值导数和 Lean 证明范围的数学化说明。核心设计是：以局部周期邻居图构造径向与低阶角度不变量，以标量总能量作为唯一势能输出，再由同一能量通过自动微分得到力和应力。
+
+版本边界：v0.7.2 相对 v0.7.1 的主要变化是训练目标的单位统一与监督密度调整，不代表模型几何架构又增加了新的高阶张量。模型几何仍是 v0.7.x 的径向 LECER、元素条件化径向壳层、一阶方向 Gram、无迹二阶方向 Gram，以及稀疏周期边列表。
+
+本文区分三类陈述：(i) 与 v0.7.2 源码逐项对应的实现事实；(ii) 在给定数学假设下成立的推导；(iii) 尚未由当前 Lean 模块或实验完全证明的工程假设。不能把第三类陈述写成已经形式化证明。
+
+\section{1. 物理问题与基本变量}
+
+考虑 N 个原子的周期结构。原子 i 的元素序数为 Z\_i，笛卡尔位置为 r\_i in R\textasciicircum{}3，晶胞矩阵为 H in R\textasciicircum{}{3 x 3}。整数周期像向量记为 S\_e in Z\textasciicircum{}3。边 e=(i,j,S\_e) 表示中心原子 i 与邻居原子 j 的某个周期像。
+
+\begin{quote}\small\ttfamily
+
+d\_e = r\_i - (r\_j + S\_e H),    r\_e =  || d\_e || \_2,    u\_e = d\_e / r\_e  (r\_e>0).
+
+\end{quote}
+
+这里采用行向量晶胞约定：S\_e H 是周期平移。边集合必须包含 cutoff+skin 内的所有有效有向边，包括非零周期平移的自镜像 (i=j,S!=0)，但排除零平移自相互作用 (i=j,S=0)。
+
+目标是学习总能量函数 E\_theta(Z,R,H)，使其满足物理对称性，并在训练数据上逼近 DFT 能量。力与应力不是独立预测头，而是同一标量能量的导数：F\_i=-dE/dr\_i，应力由均匀应变导数给出。这样可保证能量、力、应力来自同一个势能面。
+
+\section{2. 周期邻居图与局部能量分解}
+
+定义带周期像的局部邻居集合 N\_i(R,H)={ (j,S): 0<r\_{ijS}<r\_c }，其中零平移的 i=j 项排除。APUF 将能量写成原子能量求和：
+
+\begin{quote}\small\ttfamily
+
+E\_theta(Z,R,H) = sum \_{i=1}\textasciicircum{}N eps\_{i,theta}.
+
+\end{quote}
+
+每个原子能量分成元素参考能、径向分支和角度分支：
+
+\begin{quote}\small\ttfamily
+
+eps\_i = mu\_{Z\_i} + eps\_i\textasciicircum{}rad + eps\_i\textasciicircum{}ang.
+
+\end{quote}
+
+mu\_Z 是可训练的元素参考能参数。训练开始时，代码在训练集上拟合 E\_ref~sum \_Z n\_Z mu\_Z 的最小二乘参考值，并写入 atomic\_energy。它只提供组成能量基线，不承担局部结构表达。
+
+局部能量分解本身不意味着严格有限温度热力学模型；它是短程局部势能的建模假设。若体系存在长程库仑、极化、磁性或电荷转移效应，仅靠固定 cutoff 的局部邻居图可能不足，需要额外物理项或更长程表示。
+
+\section{3. 径向表示：LECER 环境与元素条件化壳层}
+
+令 b(Z) in R\textasciicircum{}R 为邻居元素嵌入，e(Z\_i) in R\textasciicircum{}H 为中心元素嵌入，A\_{Z\_i} in R\textasciicircum{}{H x R} 为元素条件化低秩矩阵。定义 cosine cutoff：
+
+\begin{quote}\small\ttfamily
+
+f\_c(r) = 1/2 [cos(pir/r\_c)+1]  if 0<=r<r\_c;   0  if r>=r\_c.
+
+\end{quote}
+
+\begin{quote}\small\ttfamily
+
+q(r)= f\_c(r) exp(-r/lambda).
+
+\end{quote}
+
+其中 lambda 对应代码中的 decay。径向环境向量为：
+
+\begin{quote}\small\ttfamily
+
+v\_i = sum \_{e in N\_i} q(r\_e) b(Z\_j)  in  R\textasciicircum{}R.
+
+\end{quote}
+
+\begin{quote}\small\ttfamily
+
+h\_i = e(Z\_i) + alpha A\_{Z\_i} tanh(v\_i)  in  R\textasciicircum{}H.
+
+\end{quote}
+
+这是低秩元素条件化环境注入。与为每一种元素对建立完整 H x R 参数矩阵相比，邻居元素通过 b(Z\_j) 进入共享低秩空间，中心元素通过 A\_{Z\_i} 选择映射。其作用是降低元素组合参数量，并允许不同中心元素对相同邻居统计作不同响应。
+
+进一步定义 K 个 Gaussian 径向基。按 v0.7.x 实现，中心和宽度为：
+
+\begin{quote}\small\ttfamily
+
+c\_k = k r\_c/(K+1),    s = r\_c/(K+1),    k=1,…,K.
+
+\end{quote}
+
+\begin{quote}\small\ttfamily
+
+g\_k(r)=exp[-(r-c\_k)\textasciicircum{}2/(2s\textasciicircum{}2)].
+
+\end{quote}
+
+单通道径向密度与元素条件化径向壳层分别为：
+
+\begin{quote}\small\ttfamily
+
+rho\_{ik}=sum \_{e in N\_i} g\_k(r\_e) f\_c(r\_e),
+
+\end{quote}
+
+\begin{quote}\small\ttfamily
+
+D\_{ik}=sum \_{e in N\_i} g\_k(r\_e) f\_c(r\_e) b(Z\_j)  in  R\textasciicircum{}R.
+
+\end{quote}
+
+D\_i in R\textasciicircum{}{K x R} 将距离壳层和邻居元素身份联合编码。径向 Readout 的输入是 [h\_i, v\_i, rho\_i, vec(D\_i)] 中实际启用的分量：
+
+\begin{quote}\small\ttfamily
+
+eps\_i\textasciicircum{}rad = Phi\_rad([h\_i  ||  v\_i  ||  rho\_i  ||  vec(D\_i)]).
+
+\end{quote}
+
+若关闭 radial\_scalars 或 radial\_species，对应特征从拼接向量中移除。默认 v0.7.2 模型保留这两类特征。
+
+\section{4. 角度表示：一阶方向矩与 Gram 不变量}
+
+仅用距离集合无法区分许多具有相同径向分布、但角度排列不同的局部环境。APUF 因此在每个径向通道上构造方向矩。首先定义中心元素-邻居元素条件化权重。令 a\_{Z\_i,k} in R，c\_{Z\_i,k} in R\textasciicircum{}{R\_a}，d\_{Z\_j} in R\textasciicircum{}{R\_a}：
+
+\begin{quote}\small\ttfamily
+
+beta\_{e,k}=sigmoid(a\_{Z\_i,k}+<c\_{Z\_i,k},d\_{Z\_j}>).
+
+\end{quote}
+
+这是低秩元素对交互，不是完整的元素对矩阵。R\_a=0 时退化为只依赖中心元素的通道系数。
+
+第 k 个一阶方向矩定义为：
+
+\begin{quote}\small\ttfamily
+
+M\_{ik}=sum \_{e in N\_i} g\_k(r\_e) f\_c(r\_e) beta\_{e,k} u\_e  in  R\textasciicircum{}3.
+
+\end{quote}
+
+将 K 个向量组成 M\_i in R\textasciicircum{}{K x 3}，计算 Gram 矩阵：
+
+\begin{quote}\small\ttfamily
+
+G\textasciicircum{}{(1)}\_{i,kl}=M\_{ik} dot M\_{il},    G\_i\textasciicircum{}{(1)}=M\_i M\_i\textasciicircum{}T  in  R\textasciicircum{}{K x K}.
+
+\end{quote}
+
+Gram 矩阵把向量表示压缩为标量内积。若旋转或反射矩阵 Q 满足 Q\textasciicircum{}TQ=I，则 M'\_{ik}=Q M\_{ik}，于是 G'\textasciicircum{}{(1)}\_{i,kl}=M\_{ik}\textasciicircum{}TQ\textasciicircum{}TQM\_{il}=G\textasciicircum{}{(1)}\_{i,kl}。
+
+一阶矩的限制：如果局部环境关于中心呈反演对称，方向向量可能两两抵消，使 M\_{ik}=0，即使局部角度分布并非各向同性。因此 v0.7.x 还加入二阶无迹矩。
+
+\section{5. 二阶角度表示：无迹 Quadrupole Gram}
+
+定义三维无迹方向张量 T(u)=uu\textasciicircum{}T-I/3。它是对称矩阵且 trace(T(u))=1-1=0。第 k 个二阶矩为：
+
+\begin{quote}\small\ttfamily
+
+Q\_{ik}=sum \_{e in N\_i} g\_k(r\_e) f\_c(r\_e) beta\_{e,k} [u\_eu\_e\textasciicircum{}T-I/3]  in  R\textasciicircum{}{3 x 3}.
+
+\end{quote}
+
+代码用 6 个独立分量累加，利用对称性构造完整矩阵；其本质与上式相同。二阶矩的 Gram 收缩为：
+
+\begin{quote}\small\ttfamily
+
+G\textasciicircum{}{(2)}\_{i,kl}=<Q\_{ik},Q\_{il}>\_F=tr(Q\_{ik}\textasciicircum{}TQ\_{il}).
+
+\end{quote}
+
+由于 Q\_{ik} 对称，Frobenius 内积可理解为所有矩阵元素乘积求和。若 Q in O(3)，则 Q'\_{ik}=Q Q\_{ik} Q\textasciicircum{}T。
+
+\begin{quote}\small\ttfamily
+
+<Q Q\_{ik}Q\textasciicircum{}T,Q Q\_{il}Q\textasciicircum{}T>\_F = tr(Q\_{ik}\textasciicircum{}T Q\_{il}) = G\textasciicircum{}{(2)}\_{i,kl}.
+
+\end{quote}
+
+证明只用到 Q\textasciicircum{}TQ=I 和 trace 的循环性质。因此 G\textasciicircum{}(2) 对旋转和反射均不变。二阶矩能保留一阶矩抵消后仍存在的局部各向异性信息。
+
+角度 Readout 使用 [vec(G\textasciicircum{}(1))  ||  vec(G\textasciicircum{}(2))]（若 quadrupole 关闭则只用 G\textasciicircum{}(1)）：
+
+\begin{quote}\small\ttfamily
+
+eps\_i\textasciicircum{}ang = Phi\_ang([vec(G\_i\textasciicircum{}(1))  ||  vec(G\_i\textasciicircum{}(2))]).
+
+\end{quote}
+
+重要限制：Gram 特征并非完整 ACE 不变量基。它只保留当前所构造的一阶与二阶矩之间的两两内积，无法保证区分所有不等价的局部环境；尤其 O(3) 不变性意味着镜像手性环境不会被区分。若任务必须区分手性，需要引入经过设计的奇宇称/伪标量不变量，而不能简单把本模型称为完整手性表达。
+
+\section{6. 对称性与物理一致性}
+
+\subsection{6.1 平移不变性}
+
+\begin{quote}\small\ttfamily
+
+r\_i' = r\_i+t   =>   d\_e'=(r\_i+t)-(r\_j+t+S\_eH)=d\_e.
+
+\end{quote}
+
+所以每个边特征、局部表示和总能量不变。
+
+\subsection{6.2 原子置换不变性}
+
+置换 pi 同时重排元素、位置及边索引。每个中心的邻居贡献只是有限求和项的重排，故 eps'\_{pi(i)}=eps\_i；总和 E'=sum \_i eps'\_{pi(i)}=sum \_i eps\_i。
+
+\subsection{6.3 正交不变性}
+
+对任意 Q in O(3)，位置和晶胞变换为 r\_i'=Qr\_i、H'=QH，则 d\_e'=Qd\_e，r\_e'=r\_e，u\_e'=Qu\_e。径向特征不变，一阶矩按向量表示变换，二阶矩按 Q Q\_k Q\textasciicircum{}T 变换；两个 Gram 收缩均不变。因此总标量能量满足 E(Z,QR,QH)=E(Z,R,H)。
+
+\subsection{6.4 力的等变性}
+
+\begin{quote}\small\ttfamily
+
+F\_i(R)=-grad \_{r\_i}E(R).
+
+\end{quote}
+
+若 E(QR)=E(R)，由链式法则有 F\_i(QR)=QF\_i(R)。即能量不变，力随坐标作向量等变变换。
+
+\subsection{6.5 应力的张量变换}
+
+在相同的应变约定下，sigma(QR,QH)=Qsigma(R,H)Q\textasciicircum{}T。对称应变参数化也使应力输出取对称部分。
+
+\section{7. 能量、力与应力的统一导数定义}
+
+令 eps 为无穷小应变矩阵，代码使用 eps\_sym=(eps+eps\textasciicircum{}T)/2，并将位置和晶胞按相同形变更新：
+
+\begin{quote}\small\ttfamily
+
+r\_i(eps)=r\_i(I+eps\_sym)\textasciicircum{}T,    H(eps)=H(I+eps\_sym)\textasciicircum{}T.
+
+\end{quote}
+
+定义 E\_theta(eps)=E\_theta(Z,R(eps),H(eps))。原子力为：
+
+\begin{quote}\small\ttfamily
+
+F\_i=-dE\_theta/dr\_i.
+
+\end{quote}
+
+采用拉伸为正的 ASE 应力约定：
+
+\begin{quote}\small\ttfamily
+
+sigma = (1/V) sym(dE\_theta/deps)|\_{eps=0},    V=|det(H)|.
+
+\end{quote}
+
+sym(A)=(A+A\textasciicircum{}T)/2。由于 eps\_sym 对称化，dE/deps 理论上为对称矩阵；代码再显式取对称部分以抑制数值非对称误差。
+
+该定义意味着应力是总能量对应变的导数除以体积，而不是独立的经验回归头。应力单位为 eV/Å\textasciicircum{}3。换算到 GPa：
+
+\begin{quote}\small\ttfamily
+
+sigma\_GPa = 160.21766208 sigma\_{eV/Å\textasciicircum{}3}.
+
+\end{quote}
+
+符号与数据约定必须一致。若标签来自压强正号或 VASP 原始约定，必须在数据入口处核验符号和单位，不可通过训练权重来补偿标签符号错误。
+
+\section{8. 截断函数、可微性与稀疏图}
+
+cosine cutoff 在 r<r\_c 内为 1/2[cos(pir/r\_c)+1]，在 r>=r\_c 为 0。它在 r=r\_c 处函数值为 0，且从内侧一阶导数也趋于 0，因此拼接后的 cutoff 至少 C¹ 连续；但二阶导数一般不连续。对能量和力连续性通常足够，但若需要高精度 Hessian/声子二阶导数，需单独评估 cutoff 的二阶光滑性。
+
+稀疏图将所有可能的 N x N x N\_image 候选边缩减为 E 条有效候选边。固定边拓扑时，几何张量只对 e in E 计算。典型成本由 dense 的 O(N\textasciicircum{}2 I K(...)) 变为 sparse 的 O(E K(...))，其中 E~N z̄，z̄ 为平均邻居数。实际墙钟时间还取决于邻居构建、scatter/index\_add、内存布局、GPU kernel launch 和自动微分，不可仅凭渐近复杂度声称一定加速。
+
+skin 用于避免边界附近遗漏：邻居图构建半径 r\_c+s，模型物理 cutoff 仍为 r\_c。只要所有真实 r<r\_c 的边均在图中，额外边由 cutoff 权重变为零，不影响物理能量。对于训练固定结构可缓存图；对于 MD 或变化晶胞推理，必须根据位移和晶胞变化重建邻居图。
+
+v0.7.2 训练比较配置关闭 TF32，以减少坐标/应变矩阵乘法的舍入风险；这是一项数值保守策略，不是对所有设备均已证明的最优速度策略。应通过 dense/sparse、FP32/FP64、不同 skin 的能量/力/应力及梯度 parity 测试来验收。
+
+\section{9. v0.7.2 多任务损失与单位统一}
+
+设训练 batch 含 B 个结构，结构 b 的原子数为 N\_b。能量每原子误差、力分量误差分别定义为：
+
+\begin{quote}\small\ttfamily
+
+ℓ\_E\textasciicircum{}{(b)}=(E\textasciicircum{}\_b/N\_b-E\_b/N\_b)\textasciicircum{}2,
+
+\end{quote}
+
+\begin{quote}\small\ttfamily
+
+ℓ\_F\textasciicircum{}{(b)}=mean\_{atoms,xyz}(F\textasciicircum{}\_b-F\_b)\textasciicircum{}2.
+
+\end{quote}
+
+应力残差先转换为 GPa：
+
+\begin{quote}\small\ttfamily
+
+Δsigma\_b\textasciicircum{}{GPa}=160.21766208(sigma\textasciicircum{}\_b-sigma\_b),
+
+\end{quote}
+
+\begin{quote}\small\ttfamily
+
+ℓ\_S\textasciicircum{}{(b)}=mean\_{alphabeta}(Δsigma\_{b,alphabeta}\textasciicircum{}{GPa})\textasciicircum{}2.
+
+\end{quote}
+
+令 S\_B 为 batch 中参与应力监督的有效结构数。v0.7.2 单个 batch 的目标为：
+
+\begin{quote}\small\ttfamily
+
+L\_B = (1/B)sum \_b[lambda\_Eℓ\_E\textasciicircum{}{(b)}+lambda\_Fℓ\_F\textasciicircum{}{(b)}] + (lambda\_S/S\_B)sum \_{b in S\_B}ℓ\_S\textasciicircum{}{(b)}.
+
+\end{quote}
+
+比较默认值 lambda\_E=1、lambda\_F=1、lambda\_S=0.1，且 S\_B 默认等于 batch 中所有有应力标签的结构数。缺失应力标签的结构不进入应力项；能量和力项仍参与。
+
+平方误差的单位换算为：
+
+\begin{quote}\small\ttfamily
+
+0.1 MSE(Δsigma\_GPa)=0.1 x 160.21766208\textasciicircum{}2 MSE(Δsigma\_eV/Å\textasciicircum{}3)~2566.97 MSE(Δsigma\_eV/Å\textasciicircum{}3).
+
+\end{quote}
+
+这是目标函数数值的严格单位等价，不是跨架构梯度范数相等的证明。不同网络的 dsigma/dtheta、能量归一化、优化器、学习率调度、EMA 和梯度裁剪仍会影响实际训练轨迹。
+
+v0.7.2 的 MAE 报告不随损失单位改变：Energy eV/atom、Force eV/Å、Stress eV/Å\textasciicircum{}3，并可附带 Stress GPa。训练损失值不可跨框架直接比较，除非对所有归一化、reduction 和权重都做了相同定义。
+
+\section{10. 参考能量、训练协议与比较边界}
+
+APUF 的元素参考能量通过训练集最小二乘拟合：
+
+\begin{quote}\small\ttfamily
+
+mu* = argmin\_mu sum \_{b in train}[E\_b-sum \_Z n\_{bZ}mu\_Z]\textasciicircum{}2.
+
+\end{quote}
+
+MatterSim 使用训练集拟合的 per-species linear energy shift；v0.7.2 common comparison 默认关闭 per-species force RMS scaling，使力目标保持 eV/Å。CHGNet 使用 AtomRef 在训练结构和每原子能量上拟合组成参考。三者均不应使用验证或测试标签拟合参考能量。
+
+统一比较固定相同 train/valid/test 文件、seed、每 epoch 结构预算、batch size、初始学习率、MSE 任务权重和应力单位。仍存在框架原生差异：优化器、scheduler、EMA、梯度裁剪、模型选择准则、图构建器和有效参数容量。比较结果应标注为 common-objective comparison，而非完全相同优化算法的严格控制实验。
+
+单元素 Li 上总参数量并不等于有效容量相同。APUF 的全元素 embedding 表中大量元素行在 Li 训练中不参与更新；MatterSim/CHGNet 的参数共享结构不同。报告参数量时应同时报告可训练参数总量、被数据实际触及的参数子集（若能统计）和单元素/多元素测试范围。
+
+\section{11. Lean 形式化证明：已覆盖与未覆盖}
+
+当前 Lean 文件 proof/APUF/Geometry/AngularInvariant.lean 定义一般向量空间上的 Gram entry，并证明：若变换 T 保持内积，则变换后的 Gram entry 与原值相等。QuadrupoleInvariant.lean 将相同结构应用于 Frobenius 内积，证明在保持 Frobenius 内积的变换下，二阶矩 Gram entry 不变。
+
+\begin{quote}\small\ttfamily
+
+hT : ∀ x y, inner (T x) (T y) = inner x y  ⟹  gram(TM,a,b)=gram(M,a,b).
+
+\end{quote}
+
+这两条 Lean 定理证明的是抽象代数层面的 Gram 不变性。它们没有单独证明当前 PyTorch 张量实现的每一行与 Lean 定义完全同构，也没有证明邻居列表完整性、cutoff 连续性、应力有限差分一致性、训练收敛性或 DFT 精度。
+
+下一步适合以低成本补充的 Lean 目标：(1) 3 x 3 正交矩阵保持向量内积；(2) 共轭变换 Q A Q\textasciicircum{}T 保持 Frobenius 内积；(3) T(u)=uu\textasciicircum{}T-I/3 的 trace 为零；(4) 线性求和与置换重排不改变 descriptor；(5) 由 E(QR)=E(R) 在可微假设下推出力的等变性。对微分、矩阵分析相关定理可先用有限维 R\textasciicircum{}3 和显式假设，避免过度抽象。
+
+\section{12. 误差来源与下一轮实验设计}
+
+当前 v0.7.2 的数学结构并不能保证 stress MAE 自动达到 MatterSim 水平。应力误差可能来自：应力标签单位/符号、应变约定、体积因子、晶胞形变方向、周期像边处理、cutoff 边界、有限精度、应力监督样本数、任务梯度冲突以及数据集本身的应力噪声。
+
+建议按诊断优先级做实验：(A) 对完整数据集检查 stress-volume consistency 和单位/符号；(B) 对同一 checkpoint 做应变有限差分与 autograd stress parity；(C) 记录 g\_E= || grad thetaL\_E || 、g\_F= || grad thetaL\_F || 、g\_S= || grad thetaL\_S ||  及 cos(g\_E,g\_S)、cos(g\_F,g\_S)；(D) 比较 stress\_per\_batch=1/4/8 与 GPa loss；(E) 在相同 test split 上报告静水应力和偏应力误差；(F) 对三个框架进行相同结构数预算和独立随机种子重复。
+
+\begin{quote}\small\ttfamily
+
+g\_E= || grad \_thetaL\_E || \_2,  g\_F= || grad \_thetaL\_F || \_2,  g\_S= || grad \_thetaL\_S || \_2.
+
+\end{quote}
+
+\begin{quote}\small\ttfamily
+
+cos(g\_E,g\_S)=<g\_E,g\_S>/( || g\_E || \_2 || g\_S || \_2).
+
+\end{quote}
+
+若 g\_S 很小，说明应力项对参数更新影响弱；若 g\_S 很大但验证应力不改善，可能是噪声、梯度冲突或优化不稳定；若 cos 值长期为负，说明应力目标与能量目标在共享参数上存在冲突。不能仅凭 lambda\_S 的数值判断任务重要性。
+
+\section{13. 结论与模型定位}
+
+APUF-Lite v0.7.2 的核心数学主张是：通过元素条件化的低秩径向统计、一阶方向 Gram 和二阶无迹方向 Gram 构造 O(3) 不变的局部标量特征；通过原子能量求和得到总能量；再从总能量求导获得力和应力。稀疏周期边列表降低几何计算的候选规模，低秩元素交互控制参数规模。
+
+它不是完整 ACE 展开，也不是完整 E(3)-等变张量网络；其优势目标是低成本、可解释、可形式化验证的低阶不变量势能。当前的理论和测试能支撑结构对称性、导数定义及部分 Gram 不变性，但全元素泛化、长程物理、训练收敛、数值稳定和真实 MD 稳定性仍需实验验证。
+
+\section{参考文献与外部理论背景}
+
+\begin{itemize}\item Batatia et al., “The design space of E(3)-equivariant atom-centred interatomic potentials,” Nature Machine Intelligence (2025), DOI: 10.1038/s42256-024-00956-x. 该文从统一框架讨论 ACE 与等变消息传递势能，适合作为本模型低阶不变量与完整 ACE/等变网络的定位参照。\end{itemize}
+
+\begin{itemize}\item Cheng, “Cartesian atomic cluster expansion for machine learning interatomic potentials,” npj Computational Materials 10, 157 (2024), DOI: 10.1038/s41524-024-01332-4. 该文说明可在 Cartesian 张量形式中构造 ACE 类不变量，支持本文使用方向矩和张量收缩的设计思路，但不意味着 APUF 描述符具有 ACE 完备性。\end{itemize}
+
+\begin{itemize}\item Tan, Pellegrini \& de Gironcoli, “Convergence of Body-Orders in Linear Atomic Cluster Expansions,” J. Phys. Chem. A 129, 7229-7237 (2025), DOI: 10.1021/acs.jpca.5c01335. 该文强调 ACE 基函数与 body-order 截断需要通过具体体系检验，支持本文不把低阶 Gram 特征宣称为完备描述。\end{itemize}
+
+\begin{itemize}\item “Graph atomic cluster expansion for foundational machine learning interatomic potentials,” npj Computational Materials (2026), DOI: 10.1038/s41524-026-01979-1. 检索页面介绍了图 ACE、递归多体基和大规模材料势能训练，可作为未来扩展参考；本文不将其结果等同于 APUF 当前实现。\end{itemize}
+
+\begin{itemize}\item Leimeroth et al., “Machine-learning interatomic potentials from a users perspective: a comparison of accuracy, speed and data efficiency,” Modelling and Simulation in Materials Science and Engineering 33, 065012 (2025), DOI: 10.1088/1361-651X/adf56d. 可用于规划精度、速度和数据效率的同协议比较。\end{itemize}
+
+\end{document}

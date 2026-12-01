@@ -1,5 +1,6 @@
 """Regression coverage for the v0.7.2 checkpoint and metric contracts."""
 import hashlib
+import os
 import sys
 import tempfile
 import unittest
@@ -31,6 +32,7 @@ class CheckpointTests(unittest.TestCase):
             saved = train_apuf.load_checkpoint(out, "cpu")
             model_from_config(saved["config"]).load_state_dict(saved["state_dict"])
             p = saved["provenance"]
+            self.assertEqual(set(p["git"]), {"commit", "dirty"})
             self.assertEqual(p["package_version"], saved["code_version"])
             self.assertEqual((p["seed"], p["neighbor_skin_A"], p["neighbor_backend"]),
                              (17, 0.37, "sparse"))
@@ -60,8 +62,17 @@ class CheckpointTests(unittest.TestCase):
 
     def test_missing_git_repository(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(train_apuf.git_identity(Path(directory)),
-                             {"commit": "unknown", "dirty": "unknown"})
+            cwd = Path(directory).resolve() / "outside_repo"
+            cwd.mkdir()
+            with patch.dict(os.environ, {"PATH": os.environ["PATH"],
+                                         "GIT_CEILING_DIRECTORIES": str(cwd.parent)}, clear=True):
+                self.assertEqual(train_apuf.git_identity(cwd),
+                                 {"commit": "unknown", "dirty": "unknown"})
+
+    def test_non_dict_checkpoint(self):
+        with patch.object(torch, "load", return_value=[]):
+            with self.assertRaisesRegex(TypeError, "checkpoint.*dict"):
+                train_apuf.load_checkpoint("unused.pt", "cpu")
 
 
 class MetricTests(unittest.TestCase):
@@ -70,9 +81,12 @@ class MetricTests(unittest.TestCase):
         item = dict.fromkeys(("z", "pos", "cell", "pbc", "image_shifts", "edge_index", "edge_shifts"))
         item.update(natoms=1, energy=torch.zeros(()), force=torch.zeros(1, 3),
                     stress=torch.zeros(3, 3))
-        with patch.object(train_apuf, "energy_force_stress",
-                          return_value=(item["energy"], item["force"], stress)):
-            metrics = train_apuf.evaluate(torch.nn.Identity(), [item], torch.device("cpu"),
+        unlabelled = dict(item, stress=None)
+        predictions = [(item["energy"], item["force"], stress),
+                       (item["energy"] + 2, item["force"], None)]
+        with patch.object(train_apuf, "energy_force_stress", side_effect=predictions):
+            metrics = train_apuf.evaluate(torch.nn.Identity(), [item, unlabelled], torch.device("cpu"),
                                           include_symmetric_stress=True)
+        self.assertAlmostEqual(metrics["energy_mae_eV_atom"], 1.)
         self.assertAlmostEqual(metrics["stress_mae_six_eV_A3"], 3 / 6)
         self.assertAlmostEqual(metrics["stress_mae_eV_A3"], 6 / 9)

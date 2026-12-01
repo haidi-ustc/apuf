@@ -37,8 +37,8 @@ def main():
     report = {
         "checkpoint": file_identity(args.checkpoint),
         "code_version": saved["code_version"], "best_epoch": saved["best_epoch"],
-        "evaluation": {"cutoff_A": model.cutoff, "neighbor_backend": "sparse",
-                       "neighbor_builder": "ase", "skin_A": 0.5, "dtype": "float32",
+        "evaluation": {"cutoff_A": model.cutoff, "requested_neighbor_backend": "sparse",
+                       "requested_neighbor_builder": "ase", "requested_skin_A": 0.5, "dtype": "float32",
                        "tf32": False, "device": name, "torch": str(torch.__version__),
                        "python": sys.version.split()[0], "cuda_build": torch.version.cuda,
                        "gpu": torch.cuda.get_device_name(device) if name == "cuda" else None,
