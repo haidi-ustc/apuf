@@ -1,15 +1,98 @@
 {
-  "status": "BLOCKED",
-  "reason": "The checkpoint, three split files and measurement runtime are external. The command in BASELINE.md replaces this record with all three measured splits.",
-  "splits": null,
-  "prior_test_evidence": {
-    "source": "Driver evaluation of the archived checkpoint on the sequential holdout",
-    "energy_mae_eV_atom": 0.0067907301,
-    "force_mae_eV_A": 0.020318933,
-    "frame_weighted_force_diagnostic_eV_A": 0.02166740,
-    "archived_stress_mae_eV_A3": 0.0007569453,
-    "archived_stress_mae_GPa": 0.1212761,
-    "six_component_stress_mae_eV_A3": null,
-    "driver_constant_mae_eV_atom_definition_unresolved": 0.103190
-  }
+  "checkpoint": {
+    "path": "/home/mvd/dev/pes/APUF-Lite/results/three_model_common_v072/apuf/apuf.pt",
+    "sha256": "1a35429f40570c9e5ce92a9abfe74a646403f45379d30a1164df828d505547fd"
+  },
+  "code_version": "0.7.2",
+  "best_epoch": 22,
+  "evaluation": {
+    "cutoff_A": 5.0,
+    "requested_neighbor_backend": "sparse",
+    "requested_neighbor_builder": "ase",
+    "requested_skin_A": 0.5,
+    "dtype": "float32",
+    "tf32": false,
+    "device": "cuda",
+    "torch": "2.2.0+cu121",
+    "python": "3.9.20",
+    "cuda_build": "12.1",
+    "gpu": "NVIDIA GeForce RTX 4090 D",
+    "git": {
+      "commit": "11458bc282b0003108bb3f0dbbe11b0a13842271",
+      "dirty": true
+    }
+  },
+  "definitions": {
+    "energy": "Mean over frames of absolute total-energy error divided by frame atom count.",
+    "force": "Sum of absolute Cartesian force errors divided by three times the total atoms.",
+    "stress": "Mean absolute error over xx, yy, zz, yz, xz, xy of each labelled frame.",
+    "archived_stress": "Mean absolute error over all nine tensor entries of each labelled frame.",
+    "GPa_per_eV_A3": 160.21766208,
+    "constant": "Equal-frame mean of training E/N, scored as mean absolute error in E/N.",
+    "eval_mean_diagnostic": "Same score using the evaluated split's own equal-frame mean of E/N."
+  },
+  "splits": {
+    "train": {
+      "path": "/home/mvd/dev/pes/APUF-Lite/results/three_model_common_v072/split/train.extxyz",
+      "sha256": "47290ef2edb891b032b663f90505602b87a5304a391d49f6bb2e0b2cd81edbf3",
+      "loader": "MatterSim AtomsAdaptor geometry + ASE SinglePointCalculator labels",
+      "frames": 6007,
+      "atom_counts": [
+        16,
+        32
+      ],
+      "energy_mae_eV_atom": 0.0077751399949193,
+      "force_mae_eV_A": 0.027545729652047157,
+      "archived_stress_mae_eV_A3": 0.0011332737049087882,
+      "archived_stress_mae_GPa": 0.18157046349722586,
+      "stress_mae_eV_A3": 0.0014087134541426974,
+      "stress_mae_GPa": 0.22570077616338427,
+      "constant_predictor_energy_mae_eV_atom": 0.2559727393539258,
+      "eval_mean_diagnostic_mae_eV_atom": 0.2559727393539258,
+      "mean_label_eV_atom": -1.7065599113153924
+    },
+    "valid": {
+      "path": "/home/mvd/dev/pes/APUF-Lite/results/three_model_common_v072/split/valid.extxyz",
+      "sha256": "dfbcf83510d7f3a7b27e6f97328bee84d19d1135268190f737b0575f666e2b4f",
+      "loader": "MatterSim AtomsAdaptor geometry + ASE SinglePointCalculator labels",
+      "frames": 751,
+      "atom_counts": [
+        16
+      ],
+      "energy_mae_eV_atom": 0.004394193645566702,
+      "force_mae_eV_A": 0.014470193535089493,
+      "archived_stress_mae_eV_A3": 0.0005957014509476721,
+      "archived_stress_mae_GPa": 0.09544189376849983,
+      "stress_mae_eV_A3": 0.000751169990246376,
+      "stress_mae_GPa": 0.12035069966193077,
+      "constant_predictor_energy_mae_eV_atom": 0.11633879642703086,
+      "eval_mean_diagnostic_mae_eV_atom": 0.07544217977193303,
+      "mean_label_eV_atom": -1.8001154166095206
+    },
+    "test": {
+      "path": "/home/mvd/dev/pes/APUF-Lite/results/three_model_common_v072/split/test.extxyz",
+      "sha256": "79a3261fc3151f210e106bb498b0225b12c1e82a91e34fbd571008afbadeb832",
+      "loader": "MatterSim AtomsAdaptor geometry + ASE SinglePointCalculator labels",
+      "frames": 751,
+      "atom_counts": [
+        8,
+        12,
+        16
+      ],
+      "energy_mae_eV_atom": 0.006790725514292717,
+      "force_mae_eV_A": 0.020318925380706787,
+      "archived_stress_mae_eV_A3": 0.0007569456356577575,
+      "archived_stress_mae_GPa": 0.12127606006674539,
+      "stress_mae_eV_A3": 0.0009649641674185464,
+      "stress_mae_GPa": 0.1546043028947732,
+      "constant_predictor_energy_mae_eV_atom": 0.1102001065214093,
+      "eval_mean_diagnostic_mae_eV_atom": 0.10318975198221354,
+      "mean_label_eV_atom": -1.7453668677333
+    }
+  },
+  "split_manifest": {
+    "path": "/home/mvd/dev/pes/APUF-Lite/results/three_model_common_v072/split/dataset_manifest.json",
+    "sha256": "0594f2634e15544c75be3fd631864173418fab3406108b2016a360b5c8d3da0c"
+  },
+  "constant_prediction_eV_atom": -1.7065599113153924
 }

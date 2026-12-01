@@ -2,10 +2,16 @@
 
 | Date (UTC) | Phase | Owner | Gate |
 |---|---|---|---|
-| 2026-12-01 | Phase 0, M0 baseline freeze | Development agent (source), measurement driver (execution) | BLOCKED |
+| 2026-12-01 | Phase 0, M0 baseline freeze | Development agent (source), measurement driver (execution) | PASS (M0) |
 
-The driver established source identity, strict checkpoint loading and numerical reproduction of the archived test energy, force and nine-entry stress. Baseline unittest result at `9a997fa` was 101 tests, OK. The archive documents package versions but lacks an exact environment lock and self-contained training metadata.
+The driver reproduced the archived test energy, force and nine-entry stress with two independent evaluation paths. The three-split report includes full split digests, six-component stress and the train-centred constant. The split-centred diagnostic accounts for the earlier constant discrepancy. [Measured baseline and limits](BASELINE.md)
 
-The coding box lacks the checkpoint, split files, numerical dependencies and Lean. The driver supplied abbreviated split hashes. The tool's three-split run and full digest capture are BLOCKED here. The new suite, trainer help, benchmark and Lean typecheck are NOT_RUN. The independent constant's definition remains INCONCLUSIVE.
+| Driver check at `11458bc` | Result |
+|---|---|
+| Unit suite | PASS, 105 tests in 73.7 s (101 tests at `9a997fa`) |
+| Trainer CLI help | PASS |
+| Benchmark, 12 atoms, 2 steps, device auto | PASS |
+| Lean typecheck with `lake env lean` | PASS, 10 modules plus `APUF.lean` (11/11) |
+| Lean `sorry` / `admit` scan | PASS |
 
-**Next action (measurement driver)** Run the reproduction command on the archived files, compare full digests with the archive host and reconcile the reported constant with the driver’s formula. Run the remaining checks before closing M0. [Commands and measured baseline](BASELINE.md)
+**Next action (development agent)** — Start PLAN.md Phase 1, physics contract hardening.
