@@ -42,19 +42,45 @@ def get_labels(atoms):
     return energy,forces,get_stress(atoms)
 
 
-def make_cache(structures, device, cutoff, image_range=1, neighbor_backend="sparse", neighbor_skin=0.5):
-    """Cache labels, geometry and either a sparse ASE edge list or dense image shifts."""
-    from src.neighbors import build_neighbor_graph
+def make_cache(structures, device, cutoff, image_range=1, neighbor_backend="sparse", neighbor_skin=0.5,
+               neighbor_builder="ase", stats=None, timings=None):
+    """Cache labels, geometry and either a sparse edge list or dense image shifts.
+
+    stats (optional dict) accumulates edges, frames, atoms, the builder that
+    actually ran per frame, and frames whose skin was raised by the float32
+    precision guard. timings (optional dict) accumulates per-phase seconds,
+    with a CUDA synchronize at each phase boundary; leave it None in training.
+    """
+    from src.neighbors import build_neighbor_graph_with_info, precision_safe_skin
+    def tick():
+        if timings is not None and device.type=="cuda":
+            torch.cuda.synchronize(device)
+        return time.perf_counter()
+    def add(key,start):
+        if timings is not None:
+            timings[key]=timings.get(key,0.0)+tick()-start
+    if stats is not None:
+        for key in ("frames","atoms","edges","builder_ase","builder_numpy","skin_escalated"):
+            stats.setdefault(key,0)
     cache=[]
     for atoms in structures:
+        t=tick()
         energy,forces,stress=get_labels(atoms)
+        add("labels",t)
         pbc_tuple=tuple(bool(x) for x in atoms.pbc)
+        t=tick()
         if neighbor_backend == "sparse":
-            # ASE builds only the actual nearby directed edges; no per-structure
-            # SVD or dense periodic image grid is needed on this path.
-            edge_index, edge_shifts = build_neighbor_graph(atoms, cutoff, neighbor_skin)
+            # Only the actual nearby directed edges; no dense periodic image grid.
+            skin_used,escalated=precision_safe_skin(atoms.positions,atoms.cell.array,atoms.pbc,
+                                                    cutoff,neighbor_skin)
+            edge_index,edge_shifts,used=build_neighbor_graph_with_info(
+                atoms,cutoff,skin_used,neighbor_builder)
             edge_shifts=edge_shifts.to(dtype=torch.float32)
             integer_shifts=np.zeros((0,3),dtype=np.float32)
+            if stats is not None:
+                stats["edges"]+=int(edge_index.shape[1])
+                stats["builder_"+used]+=1
+                stats["skin_escalated"]+=int(escalated)
         elif neighbor_backend == "dense":
             if any(pbc_tuple):
                 periodic_rows=np.asarray(atoms.cell.array,dtype=np.float64)[np.asarray(pbc_tuple,dtype=bool)]
@@ -68,6 +94,11 @@ def make_cache(structures, device, cutoff, image_range=1, neighbor_backend="spar
             edge_index = edge_shifts = None
         else:
             raise ValueError("neighbor_backend must be 'sparse' or 'dense'")
+        add("graph",t)
+        if stats is not None:
+            stats["frames"]+=1
+            stats["atoms"]+=len(atoms)
+        t=tick()
         item={
             "z":torch.as_tensor(np.asarray(atoms.numbers,dtype=np.int64)),
             "pos":torch.as_tensor(np.asarray(atoms.positions,dtype=np.float32)),
@@ -81,18 +112,26 @@ def make_cache(structures, device, cutoff, image_range=1, neighbor_backend="spar
             "stress":None if stress is None else torch.as_tensor(stress,dtype=torch.float32),
             "natoms":len(atoms),
         }
+        add("tensors",t)
         if device.type=="cuda":
+            t=tick()
             for key,value in item.items():
                 if isinstance(value,torch.Tensor):
-                    value=value.pin_memory()
+                    item[key]=value.pin_memory()
+            add("pin",t)
+            t=tick()
+            for key,value in item.items():
+                if isinstance(value,torch.Tensor):
                     item[key]=value.to(device,non_blocking=True)
+            add("transfer",t)
         else:
+            t=tick()
             for key,value in item.items():
                 if isinstance(value,torch.Tensor):
                     item[key]=value.to(device)
+            add("transfer",t)
         cache.append(item)
     return cache
-
 
 
 def fit_elemental_reference(model, structures, device):
@@ -110,6 +149,30 @@ def fit_elemental_reference(model, structures, device):
     with torch.no_grad():
         model.atomic_energy.copy_(torch.as_tensor(baseline,device=device))
     return {str(int(z)):float(baseline[z]) for z in elements}
+
+
+def training_sample_loss(model, item, do_stress, batch_n, stress_n,
+                         lambda_energy, lambda_force, lambda_stress):
+    """Loss of one structure exactly as the training loop accumulates it.
+
+    Returns (loss, le, lf, ls) with ls None when no stress term was added.
+    The caller calls loss.backward(); tools/diagnose_v071.py grad-parity uses
+    this same function so its parameter gradients are the training gradients.
+    """
+    energy,force,stress=energy_force_stress(
+        model,item["z"],item["pos"],item["cell"],create_graph=True,
+        pbc=item["pbc"],compute_stress=do_stress,image_shifts=item["image_shifts"],
+        edge_index=item["edge_index"],edge_shifts=item["edge_shifts"]
+    )
+    le=(energy/item["natoms"]-item["energy"]/item["natoms"]).square()
+    lf=(force-item["force"]).square().mean()
+    loss=(lambda_energy*le+lambda_force*lf)/batch_n
+    ls=None
+    if do_stress and stress is not None and item["stress"] is not None:
+        ls=(stress-item["stress"]).square().mean()
+        # One or a few stress samples estimate the batch-average stress loss.
+        loss=loss+lambda_stress*ls/max(1,stress_n)
+    return loss,le,lf,ls
 
 
 def evaluate(model, cache, device):
@@ -171,7 +234,10 @@ class CoverageShuffle:
         return result
 
 
-def main():
+TRAINING_NEIGHBOR_SKIN=1e-3
+
+
+def build_arg_parser():
     ap=argparse.ArgumentParser()
     ap.add_argument("--data",default=None)
     ap.add_argument("--train",default=None)
@@ -206,7 +272,15 @@ def main():
     ap.add_argument("--angular-species-rank",type=int,default=4,
                     help="low rank for center-neighbor species-conditioned angular weights; 0 disables")
     ap.add_argument("--neighbor-backend",choices=["sparse","dense"],default="sparse")
-    ap.add_argument("--neighbor-skin",type=float,default=0.5)
+    ap.add_argument("--neighbor-skin",type=float,default=TRAINING_NEIGHBOR_SKIN,
+                    help="graph built to cutoff+skin (A). Training geometry is fixed, so edges "
+                         "beyond the cutoff contribute exactly zero; the 1e-3 default is a float32 "
+                         "margin, not a proof. Frames whose float32 error bound could consume "
+                         "half of it are rebuilt with skin >= 0.5 (precision_safe_skin). "
+                         "v0.7.0 used 0.5; CachedNeighborGraph (MD/inference) still does.")
+    ap.add_argument("--neighbor-builder",choices=["ase","numpy"],default="ase",
+                    help="sparse graph builder; numpy is exact image-shell enumeration and "
+                         "falls back to ASE for non-periodic/degenerate cells or >2e6 candidates")
     ap.add_argument("--device",default="auto",choices=["auto","cpu","cuda"])
     ap.add_argument("--lambda-energy",type=float,default=1.0)
     ap.add_argument("--lambda-force",type=float,default=10.0)
@@ -224,6 +298,11 @@ def main():
     ap.add_argument("--score-stress-scale",type=float,default=0.02)
     ap.add_argument("--num-threads",type=int,default=0)
     ap.add_argument("--no-shuffle",action="store_true")
+    return ap
+
+
+def main():
+    ap=build_arg_parser()
     args=ap.parse_args()
     if args.batch_size<1: ap.error("--batch-size must be >=1")
     if args.stress_per_batch<0: ap.error("--stress-per-batch must be >=0")
@@ -273,23 +352,32 @@ def main():
           f"load_seconds={load_seconds:.2f} split_seconds={split_seconds:.2f}",flush=True)
 
     t=time.perf_counter()
-    train_cache=make_cache(train,device,args.cutoff,neighbor_backend=args.neighbor_backend,
-                           neighbor_skin=args.neighbor_skin)
-    valid_cache=make_cache(valid,device,args.cutoff,neighbor_backend=args.neighbor_backend,
-                           neighbor_skin=args.neighbor_skin)
-    test_cache=make_cache(test,device,args.cutoff,neighbor_backend=args.neighbor_backend,
-                          neighbor_skin=args.neighbor_skin) if test else []
+    split_stats={"train":{},"valid":{},"test":{}}
+    cache_kwargs=dict(neighbor_backend=args.neighbor_backend,neighbor_skin=args.neighbor_skin,
+                      neighbor_builder=args.neighbor_builder)
+    train_cache=make_cache(train,device,args.cutoff,stats=split_stats["train"],**cache_kwargs)
+    valid_cache=make_cache(valid,device,args.cutoff,stats=split_stats["valid"],**cache_kwargs)
+    test_cache=make_cache(test,device,args.cutoff,stats=split_stats["test"],**cache_kwargs) if test else []
     cache_seconds=time.perf_counter()-t
-    print(f"[DATA] tensor_cache_seconds={cache_seconds:.2f} cache_device={device}",flush=True)
+    print(f"[DATA] tensor_cache_seconds={cache_seconds:.2f} cache_device={device} "
+          f"(all three splits)",flush=True)
     if args.neighbor_backend=="sparse":
         edge_counts=[int(item["edge_index"].shape[1]) for item in train_cache]
         atom_counts=[int(item["natoms"]) for item in train_cache]
         total_edges=sum(edge_counts)
         total_atoms=sum(atom_counts)
-        print(f"[NEIGHBORS] backend=sparse total_edges={total_edges} "
+        # total_edges/mean_* keys describe the train split only (as in v0.7.0);
+        # edges_<split> gives the per-split counts.
+        per_split=" ".join(f"edges_{name}={st.get('edges',0)} frames_{name}={st.get('frames',0)} "
+                           f"degree_{name}={st.get('edges',0)/max(st.get('atoms',0),1):.2f}"
+                           for name,st in split_stats.items())
+        fallback=sum(st.get("builder_ase",0) for st in split_stats.values())
+        escalated=sum(st.get("skin_escalated",0) for st in split_stats.values())
+        print(f"[NEIGHBORS] backend=sparse builder={args.neighbor_builder} total_edges={total_edges} "
               f"mean_edges_per_structure={float(np.mean(edge_counts)):.1f} "
               f"mean_directed_degree={total_edges/max(total_atoms,1):.2f} "
-              f"skin_A={args.neighbor_skin}",flush=True)
+              f"skin_A={args.neighbor_skin} {per_split} "
+              f"ase_built_frames={fallback} skin_escalated_frames={escalated}",flush=True)
     else:
         print("[NEIGHBORS] backend=dense (reference implementation)",flush=True)
 
@@ -357,19 +445,11 @@ def main():
             for ix in batch_indices:
                 item=train_cache[ix]
                 do_stress=ix in stress_selected
-                energy,force,stress=energy_force_stress(
-                    model,item["z"],item["pos"],item["cell"],create_graph=True,
-                    pbc=item["pbc"],compute_stress=do_stress,image_shifts=item["image_shifts"],
-                    edge_index=item["edge_index"],edge_shifts=item["edge_shifts"]
-                )
-                le=(energy/item["natoms"]-item["energy"]/item["natoms"]).square()
-                lf=(force-item["force"]).square().mean()
-                loss=(args.lambda_energy*le+args.lambda_force*lf)/batch_n
-                if do_stress and stress is not None and item["stress"] is not None:
+                loss,le,lf,ls=training_sample_loss(
+                    model,item,do_stress,batch_n,len(stress_selected),
+                    args.lambda_energy,args.lambda_force,args.lambda_stress)
+                if ls is not None:
                     stress_sample_count+=1
-                    ls=(stress-item["stress"]).square().mean()
-                    # One or a few stress samples estimate the batch-average stress loss.
-                    loss=loss+args.lambda_stress*ls/max(1,len(stress_selected))
                     batch_s_values.append(ls.detach())
                 loss.backward()
                 batch_loss_value=batch_loss_value+loss.detach()
@@ -476,6 +556,10 @@ def main():
         "checkpoint":str(out),"seed":args.seed,"shuffle":not args.no_shuffle,
         "effective_batch_size":args.batch_size,"stress_per_batch":args.stress_per_batch,
         "neighbor_backend":args.neighbor_backend,"neighbor_skin_A":args.neighbor_skin,
+        "neighbor_skin":args.neighbor_skin,"neighbor_builder":args.neighbor_builder,
+        "neighbor_stats_per_split":split_stats if args.neighbor_backend=="sparse" else None,
+        "lambda_energy":args.lambda_energy,"lambda_force":args.lambda_force,
+        "lambda_stress":args.lambda_stress,
         "mean_directed_degree":(float(np.mean([item["edge_index"].shape[1]/item["natoms"] for item in train_cache]))
                                 if args.neighbor_backend=="sparse" and train_cache else None),
         "radial_species":args.radial_species,"angular_quadrupole":args.angular_quadrupole,

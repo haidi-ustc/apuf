@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased — v0.7.1 candidate (S1–S3 code; not yet accepted)
+
+Version strings stay at 0.7.0 until the driver's measurements pass the s10 rev-2 acceptance gate.
+
+- `src/neighbors.py`: exact numpy periodic neighbour builder (`numpy_neighbor_arrays`). It wraps
+  positions to fractional coordinates, searches `floor((cutoff+skin)/h_k)+1` images per periodic
+  axis (`h_k` = plane spacing), restores shifts to the caller's (unwrapped) convention, and
+  decides inclusion with ASE's own expression and strict `<`. `numpy_builder_plan` checks
+  geometry before any allocation: non-periodic cells, missing/degenerate cell vectors and more
+  than 2e6 candidates (`N^2` x images over periodic axes only) route to ASE.
+- `train_apuf.py`: `--neighbor-builder {ase,numpy}` (default `ase`; numpy is opt-in until its
+  gates pass). `--neighbor-skin` default 1e-3 A for training/evaluation (was 0.5). Training
+  geometry is fixed, so edges beyond the cutoff contribute exactly zero; 1e-3 is a float32
+  margin, not a proof. `precision_safe_skin` rebuilds any structure whose float32 distance error
+  bound could use half the margin with skin >= 0.5. `CachedNeighborGraph` (MD/inference) keeps 0.5.
+- Run log and summary: per-split edges/frames/degree, frames built by ASE, frames with an
+  escalated skin; summary gains `neighbor_builder`, `neighbor_skin`, `lambda_energy`,
+  `lambda_force`, `lambda_stress` and `neighbor_stats_per_split`. `tensor_cache_seconds` covers
+  all three splits; `total_edges`/`mean_*` still describe train only.
+- `training_sample_loss` holds the per-structure loss the training loop already used (same
+  expression); `tools/diagnose_v071.py grad-parity` calls it, so its gradients are training gradients.
+- `tools/diagnose_v071.py`: `profile-cache`, `graph-parity`, `eval-ckpt`, `grad-parity`.
+  Model evaluation requires an explicit `--split`; test is read only when the driver names it.
+  `--fixture straddle` provides a pair whose float64 distance is outside the cutoff but whose
+  float32 recomputation is inside.
+- `src/stress_convention.py`: prints `label_gate` = PASS / STOP / INCONCLUSIVE. STOP needs a
+  recognized non-ASE convention with |correlation| >= 0.9; an unrecognized slope is INCONCLUSIVE.
+  The exit code is unchanged.
+- Decision rules kept apart (s10 gate amendments 1 and 4): test results never select a default;
+  adopting a stress recipe and attributing its cause are separate verdicts. A win by the
+  combined arm only allows adoption with the cause recorded as inconclusive.
+
+Not changed: model maths, `state_dict` keys, checkpoint config, optimiser/scheduler, lambda
+defaults, `--stress-per-batch`, sampler, split, `VERSION`, README heading, `proof/lakefile.lean`.
+S5 (fused force/stress backward) is not implemented; it is conditional on the stress ablation.
+
+Known, not fixed here: `train_apuf.py` enables TF32 matmuls on CUDA, and the model forms
+`positions @ (I+eps)^T` and `shifts @ lattice` with `matmul`. If cuBLAS rounds these to TF32,
+geometry on the GPU carries errors far larger than the 1e-3 A margin, which the float32 guard
+does not model. The diagnostic records `matmul_identity_max_abs_error_A` on the device. The
+dense backend's image shell (`ceil(cutoff/sigma_min)` on raw positions) assumes wrapped
+coordinates.
+
 ## v0.7.0 — richer invariants and sparse execution
 
 - Added species-conditioned Gaussian radial shell features `[N,K,R]`, using the existing neighbor-species embedding table.

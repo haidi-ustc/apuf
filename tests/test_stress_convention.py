@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from src.data_pipeline import parse_extxyz
-from src.stress_convention import classify, stress_volume_consistency
+from src.stress_convention import classify, label_gate, stress_volume_consistency
 
 try:
     import torch
@@ -42,6 +42,24 @@ class LabelConventionTests(unittest.TestCase):
         self.assertEqual(classify(160.0), "tensile_positive_GPa")
         self.assertEqual(classify(-1600.0), "compressive_positive_kBar")
         self.assertEqual(classify(20.0), "unrecognized")
+
+    def test_label_gate_uses_absolute_correlation_and_recognized_slopes(self):
+        """S0 veto (s10 gate amendment 2). Catches: a signed correlation
+        test (a clean sign reversal has correlation -1 and must STOP), and
+        stopping on an unrecognized slope (must be INCONCLUSIVE)."""
+        def report(slope, corr):
+            return {"slope_trace_over_dEdV": slope, "correlation": corr}
+        self.assertEqual(label_gate(report(1.06, 0.98)), "PASS")
+        self.assertEqual(label_gate(report(-1.0, -1.0)), "STOP")
+        self.assertEqual(label_gate(report(160.0, 0.95)), "STOP")
+        self.assertEqual(label_gate(report(20.0, 0.99)), "INCONCLUSIVE")
+        self.assertEqual(label_gate(report(-1.0, -0.5)), "INCONCLUSIVE")
+        self.assertEqual(label_gate(report(1.0, 0.5)), "INCONCLUSIVE")
+        self.assertEqual(label_gate(report(1.0, float("nan"))), "INCONCLUSIVE")
+
+    def test_li_labels_pass_the_label_gate(self):
+        report = stress_volume_consistency(parse_extxyz(LI_SAMPLE))
+        self.assertEqual(label_gate(report), "PASS")
 
 
 if HAVE_TORCH:

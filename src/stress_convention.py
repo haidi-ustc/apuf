@@ -123,6 +123,28 @@ def classify(slope, tol=0.35):
     return "unrecognized"
 
 
+LABEL_GATE_MIN_ABS_CORRELATION=0.9
+
+
+def label_gate(report, min_abs_correlation=LABEL_GATE_MIN_ABS_CORRELATION):
+    """S0 label veto (s10 rev-2 gate, amendment 2).
+
+    STOP only for a *recognized* convention other than the APUF/ASE one with
+    |correlation| >= threshold (a clean sign reversal has correlation -1, so
+    the absolute value is required). An unrecognized slope, or a weak
+    correlation, is INCONCLUSIVE and never stops the stage. PASS needs the
+    APUF/ASE convention with |correlation| >= threshold.
+    """
+    convention = classify(report["slope_trace_over_dEdV"])
+    corr = report["correlation"]
+    strong = math.isfinite(corr) and abs(corr) >= min_abs_correlation
+    if convention == "unrecognized" or not strong:
+        return "INCONCLUSIVE"
+    if convention == "apuf_ase_tensile_positive_eV_A3":
+        return "PASS"
+    return "STOP"
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 1:
@@ -130,6 +152,8 @@ def main(argv=None):
         return 2
     report = stress_volume_consistency(parse_extxyz(argv[0]))
     report["convention"] = classify(report["slope_trace_over_dEdV"])
+    # The exit code below predates the gate; read label_gate for the S0 decision.
+    report["label_gate"] = label_gate(report)
     for key, value in report.items():
         print(f"{key}={value}")
     return 0 if report["convention"] == "apuf_ase_tensile_positive_eV_A3" else 1
