@@ -1,5 +1,7 @@
 """PLAN §5.1. Row-vector periodic geometry, strict physical and list radii."""
 
+import math
+
 import numpy as np
 import torch
 
@@ -112,9 +114,14 @@ class GeometryContract(ContractCase):
                 graph = build_neighbor_graph(atoms, RC, skin=0)
                 expected = {(i, j, *tuple(s + offsets[i] - offsets[j]))
                             for i, j, *s in rows(graph)}
-                rebuilt = build_neighbor_graph(moved, RC, skin=0)
-                self.assertSetEqual(rows(rebuilt), expected)
-                assert_efs(evaluate(self.model, moved, rebuilt), evaluate(self.model, atoms, graph))
+                ase, numpy = self.builders(moved, RC)
+                self.assertSetEqual(rows(ase), expected)
+                # Only atom 0 moved an image. Restoring NumPy shifts with
+                # off_j - off_i would mislabel its edges to other atoms.
+                self.assertIn((0, 1, step - 1, 0, 0), expected)
+                np.testing.assert_array_equal(edge_rows(*numpy), edge_rows(*ase))
+                np.testing.assert_array_equal(edge_rows(*numpy), edge_rows(*reference(moved, RC)))
+                assert_efs(evaluate(self.model, moved, ase), evaluate(self.model, atoms, graph))
 
     def test_continuous_crossing(self):
         seed = 15041
@@ -152,15 +159,8 @@ class GeometryContract(ContractCase):
 
             before = edge_rows(*build_neighbor_graph(atoms, RC, skin=0))
             after = edge_rows(*build_neighbor_graph(moved, RC, skin=0))
-            # Compare ASE edges with brute-force images and compute their signed
-            # displacements independently in fractional coordinates.
             for frame, edges in ((atoms, before), (moved, after)):
-                dense = edge_rows(*reference(frame, RC))
-                np.testing.assert_array_equal(edges, dense)
-                frac = frame.get_scaled_positions(wrap=False)
-                i, j = dense[:, :2].T
-                expected = (frac[i] - frac[j] - dense[:, 2:]) @ frame.cell.array
-                np.testing.assert_allclose(vectors(frame, edges), expected, atol=1e-12, rtol=0)
+                np.testing.assert_array_equal(edges, edge_rows(*reference(frame, RC)))
             np.testing.assert_array_equal(before, after)
             across_face = np.all(before == [0, 1, -1, 0, 0], axis=1)
             self.assertEqual(across_face.sum(), 1)
@@ -168,7 +168,7 @@ class GeometryContract(ContractCase):
             np.testing.assert_allclose(vectors(atoms, before[across_face])[0],
                                        np.array([.30, -.07, -.08]) @ atoms.cell.array,
                                        atol=1e-12, rtol=0)
-            # Regression guard for the row-vector strain convention.
+            # Harness/orientation guard for the row-vector strain convention.
             np.testing.assert_allclose(vectors(moved, after), vectors(atoms, before) @ deformation,
                                        atol=1e-12, rtol=0)
 
@@ -184,6 +184,33 @@ class GeometryContract(ContractCase):
             self.assertNotIn((0, 0, 1, 0, 0), after)
             self.assertSetEqual(after, rows(reference(atoms, RC)))
             self.assertEqual(cache.rebuild_count, 2)
+
+    def test_pair_force_at_clamp(self):
+        """One neighbour per centre isolates the quadratic dipole Gram."""
+        seed = 15065
+        atoms = structure(seed, count=2)
+        atoms.set_cell(np.eye(3) * 12)
+        atoms.positions[:] = 0
+        model = small_model(seed)
+        with torch.no_grad():
+            for parameter in model.parameters():
+                parameter.zero_()
+            linear, _, out = model.angular_readout
+            linear.weight[0, 0], linear.weight[1, 0] = 1, -1
+            # SiLU(g) - SiLU(-g) = g. Read one quarter of g per centre.
+            out.weight[0, 0], out.weight[0, 1] = 0.25, -0.25
+
+        clamp = 1e-8
+        for distance in (0.5*clamp, 0.999*clamp, 1.001*clamp):
+            atoms.positions[1, 0] = distance
+            with self.case(seed, atoms, distance=distance):
+                _, force, _ = evaluate(model, atoms)
+                magnitude = torch.linalg.vector_norm(force[1]).item()
+                # E = w(d)^2 min(d/clamp, 1)^2 / 2. For the first Gaussian
+                # at rc=3, w(0) = w'(0) = exp(-1/2)/2 in these units.
+                scale = math.exp(-1) / 4
+                expected = scale * distance / clamp**2 if distance < clamp else scale
+                self.assertAlmostEqual(magnitude, expected, delta=1e-6 * expected)
 
     def test_duplicate_edges(self):
         seed = 15070

@@ -51,11 +51,11 @@ def retain_failure(test, seed, frames, cutoff):
     directory = Path(__file__).resolve().parents[1] / "results" / "test_failures"
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{test}-{seed}.extxyz"
-    for atoms in frames:
+    for index, atoms in enumerate(frames):
         frame = atoms.copy()
         # extxyz position columns use eight decimals; preserve sub-clamp probes too.
         frame.info.update(seed=seed, cutoff=cutoff, positions_float64=frame.positions.copy())
-        write(str(path), frame, format="extxyz", append=True)
+        write(str(path), frame, format="extxyz", append=(index > 0))
     return path
 
 
@@ -65,7 +65,7 @@ class ContractCase(unittest.TestCase):
         with self.subTest(**geometry(seed, atoms, cutoff), **details):
             try:
                 yield
-            except Exception as exc:
+            except AssertionError as exc:
                 path = retain_failure(self._testMethodName, seed, (atoms, *related), cutoff)
                 raise AssertionError(f"{exc} (seed={seed}, geometry={path})") from exc
 
