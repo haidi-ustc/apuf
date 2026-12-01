@@ -117,8 +117,9 @@ with a Lean-checked invariant/scaling theory and a 57-test suite.
 - CHGNet and MatterSim rows use their own training loops; only the data, parameter count,
   batch size and structure budget are matched, not the recipe.
 - The 10k APUF row reports validation (the 10k runs were ablations); every other row is test.
-- `results/archive/` keeps the pre-0.6.5 artifacts, including logs produced by other machines;
-  they are history, not evidence for this version.
+- Artifacts from v0.6.4 and earlier were moved out of the project to
+  `old/APUF-Lite-legacy-0.6.9/results-archive/`; they include logs produced by other machines and
+  are history, not evidence for this version.
 
 ## 8. Reproduce
 
