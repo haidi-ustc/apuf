@@ -48,3 +48,40 @@ For an isolated pair with a quadratic dipole Gram readout, the radial force is d
 | 8. Right-minus-left curvature | Current test uses absolute 3 × 10⁻⁷ per stencil and 10⁻⁸ after Richardson extrapolation, in eV/Å² | Substitution of the analytic pair curve in the one-sided stencils gives truncation errors of 2.16 × 10⁻⁷ and 5.34 × 10⁻⁸ eV/Å². Both fit the per-stencil budget. The driver measured −0.374138604 eV/Å² after extrapolation. At the fine step, the roundoff estimate 12 ε A(r꜀)/h² is 1.3 × 10⁻⁸ eV/Å². The Richardson fine-step coefficient 4/3 raises that contribution to 1.7 × 10⁻⁸ eV/Å², motivating the reviewed budget of 5 × 10⁻⁸ eV/Å². |
 
 The driver reported 23 contract tests and 129 full-suite tests (55.5 s for the full suite) at fe6828e, before the final cleanup.
+
+## Energy, force and stress derivatives (§5.4)
+
+For row-vector positions and cell, apply the same deformation on the right to both. This holds fractional coordinates fixed. Along a symmetric strain direction B the slope at zero is dE/dh = V Σᵢⱼ σᵢⱼ Bᵢⱼ. For an engineering shear parameter, put ½ in each of the two off-diagonal entries of B. For B = I the slope is V tr(σ). Since dV/dh = 3V at zero, dE/dV = tr(σ)/3.
+
+At a stable reference volume V₀, a quadratic energy with positive curvature gives **negative tensile-positive stress under compression** and positive stress under expansion. Pressure p = −tr(σ)/3 has the opposite signs. An untrained potential has no prescribed equilibrium volume or curvature. The sign test uses an analytic spring at 0.99 V₀ and 1.01 V₀. A separate concave calibration at the same volumes gives positive stress on compression and negative stress on expansion, as required by its reversed energy slopes.
+
+The derivative test holds the neighbour list and lattice-image indices fixed over each central-difference sweep. It checks clearance from the physical cutoff over the perturbations. A change of edge membership would bring the cutoff into an otherwise smooth stencil. Translation invariance implies zero total force in the periodic cell. For the torque test an isolated cluster has a well-defined set of lever arms. Rotating a periodic system also rotates its cell, and changing the wrapped image of an atom changes rᵢ × Fᵢ.
+
+| Quantity compared with autograd | Central steps h | Observed curve in the driver log | Absolute tolerance at each h |
+|---|---|---|---|
+| Every Cartesian force Fᵢₐ | 10⁻², 10⁻³, 10⁻⁴, 10⁻⁵ Å | `F` rows, one curve per component | T(h), s = −1, in eV/Å |
+| Six stress entries (xx, yy, zz, yz, xz, xy) | Same four steps, dimensionless strain | `sigma_` rows | T(h), s = V, in eV/Å³ |
+| tr(σ) under dilation and 2σₓᵧ under volume-preserving pure shear | Same four steps, dimensionless strain | `hydrostatic` and `pure_shear_xy` rows | T(h), s = V, in eV/Å³ |
+| tr(σ)/3 against dE/dV at V ± h | Same four steps in Å³ | `dE_dV` rows | T(h), s = 1, in eV/Å³ |
+
+Each log row records the FD value D(h) = (E₊ − E₋)/(2hs), its absolute error against autograd and its tolerance. Central differences have leading truncation error c h². The measured difference between neighbouring stencils gives t(h) = |D(10h) − D(h)|/99 at the finer step and 100|D(h) − D(h/10)|/99 at the coarsest step. The test allows T(h) = 4 t(h) + 32 ε₆₄ max(1 eV, |E₊|, |E₋|)/(|s|h). The first allowance covers higher-order terms. The second covers energy-evaluation roundoff amplified by subtraction and division. The tightest tolerance is selected from the energy data alone and every step must pass. The driver log supplies the observed curves, crossover (if visible) and numerical tolerances for the seeded structures.
+
+Stress symmetry is exact by construction because the wrapper symmetrizes both the strain and its derivative. The test checks elementwise equality. The unit test converts 1 eV = 1.602176634 × 10⁻¹⁹ J and 1 Å = 10⁻¹⁰ m to GPa. The historical trainer constant agrees within a relative tolerance of 10⁻⁸. A known nonzero stress residual also exercises the trainer metric and the comparison report.
+
+The periodic net-force check combines the measured sum of per-atom dense/sparse force differences with the float64 summation allowance γₘ Σᵢ ‖Fᵢ‖, where γₘ = mε₆₄/(1 − mε₆₄) and m counts the directed skin edges plus atoms. The cluster torque allowance is 128 ε₆₄ Σᵢ ‖rᵢ − r̄‖ ‖Fᵢ‖. The suite prints both residuals and their budgets.
+
+## Input-label contract (§5.5)
+
+The Li training interface consumes total energy in eV, per-atom Cartesian forces in eV/Å, and symmetric tensile-positive stress in eV/Å³. Its extxyz headers use `energy` and `free_energy`, `stress`, `Lattice` and `pbc`. The `Properties` descriptor places `forces` on the same atom rows as `species` and `pos`. Reading that layout establishes how the loader associates rows. Establishing that the producer attached each force to the intended atom requires independent correspondence evidence.
+
+The audit reports both energy interpretations, the implied per-atom spread, and the evidence for the selected normalization. Magnitude is a sanity check whose interpretation depends on the energy zero and chemistry. An absolute unit needs a unit declaration or other calibration evidence. Frame records retain the signed cell determinant, atom count, PBC flags, label presence and force/stress diagnostics.
+
+An explicit source can declare `energy_unit`, `energy_normalization`, `force_unit`, `stress_unit` and `stress_sign` in the frame header. The audit checks a stored `stress_voigt` against the tensor using `stress_voigt_order` and `stress_shear_factor` when supplied. The factor is stored Voigt shear divided by physical matrix shear. The Li example’s `magmoms` column permits a readback comparison. Repeated magnetic moments cannot discriminate permutations among atoms with the same value. Separate atom and force identifiers can provide that correspondence.
+
+For stress, compare the raw tensor with ASE’s reconstruction **before** trusting a symmetric Voigt representation. The extxyz `stress` matrix is serialized in Fortran order (xx, yx, zx, xy, yy, zy, xz, yz, zz). ASE uses (xx, yy, zz, yz, xz, xy) and stores physical shear stress once in each six-vector entry. Each off-diagonal appears twice in the full matrix. An independently stored six-list with distinguishable shears can expose a permutation or a factor of two. Forming a six-list from a nine-entry label and expanding it again only checks reader arithmetic. A symmetric tensor cannot distinguish a transpose of its serialization.
+
+Within each exact composition, the audit fits E(V) and compares the fitted dE/dV with the label tr(σ)/3. For total energy in eV and volume in Å³, slope near +1 supports tensile-positive eV/Å³ and near −1 supports compressive-positive eV/Å³. Magnitudes near 160 or 1602 suggest GPa or kBar, respectively. A separate fit divides the stored tensor by each frame’s volume to check the virial hypothesis. A declared eV virial with a calibrated sign requires this volume division on every frame. The JSON reports the fitted slopes, correlations and group verdict. Insufficient volume variation, weak correlation, ambiguous units and conflicting declarations are evidence gaps.
+
+Run `python tools/audit_labels.py PATH --json OUT.json` for one source or a split directory. Inspect the sibling Markdown summary and the per-file JSON records. Exit 0 means resolved, 2 means unresolved evidence, and 1 means a file error. The small example may have a truncated final frame. The complete measurement-host source is used for the dataset audit.
+
+To bind the result to a prepared split, pass `--audit-json OUT.json` to `tools/prepare_dataset.py` with the audited input. The manifest’s `label_audit` records the source SHA-256, SHA-256 of the exact JSON bytes, resolution status, and source-specific conversion fields. A report for different input bytes is rejected. An unresolved record retains the evidence gap for later review.

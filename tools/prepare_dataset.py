@@ -1,10 +1,55 @@
 from __future__ import annotations
 
-import sys as _sys, pathlib as _pathlib
-_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+from tempfile import NamedTemporaryFile
 
-import argparse, json
-from src.data_pipeline import prepare_dataset
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.data_pipeline import _sha256, prepare_dataset
+
+
+def source_label_audit(path, source_digest):
+    """Bind the conversion record to the source bytes, including unresolved items."""
+    data = path.read_bytes()
+    files = json.loads(data)["files"]
+    if not isinstance(files, list) or not all(isinstance(item, dict) for item in files):
+        raise ValueError(f"{path}: expected an array of per-file audit records")
+    matches = [item for item in files if item.get("sha256") == source_digest]
+    if len(matches) != 1:
+        raise ValueError(f"{path}: expected one audit entry for source SHA-256 {source_digest}")
+    item = matches[0]
+    conversion = item.get("conversion")
+    if (item.get("status") not in ("resolved", "unresolved") or not isinstance(conversion, dict)
+            or not all(isinstance(conversion.get(k), dict) for k in ("energy", "forces", "stress"))):
+        raise ValueError(f"{path}: missing usable conversion record for this source")
+    return {
+        "audit_json": str(path.resolve()),
+        "audit_sha256": hashlib.sha256(data).hexdigest(),
+        "source_sha256": source_digest,
+        "status": item["status"],
+        "conversion": conversion,
+    }
+
+
+def write_label_audit(report, out_dir, audit):
+    if report["source_sha256"] != audit["source_sha256"]:
+        raise ValueError("input changed between audit verification and split preparation")
+    report["label_audit"] = audit
+    target = Path(out_dir) / "dataset_manifest.json"
+    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=out_dir, delete=False)
+    tmp = Path(stream.name)
+    try:
+        with stream:
+            json.dump(report, stream, indent=2, allow_nan=False)
+            stream.write("\n")
+        tmp.chmod(target.stat().st_mode & 0o777)
+        tmp.replace(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
 
 def main():
     p=argparse.ArgumentParser(description="Validate and automatically split an extxyz dataset.")
@@ -18,10 +63,20 @@ def main():
     p.add_argument("--cutoff",type=float,default=5.0)
     p.add_argument("--graph-samples",type=int,default=3)
     p.add_argument("--no-mattersim-tools",action="store_true")
+    p.add_argument("--audit-json", type=Path,
+                   help="Attach the conversion evidence from audit_labels.py for this source")
     a=p.parse_args()
+    audit = None
+    if a.audit_json is not None:
+        try:
+            audit = source_label_audit(a.audit_json, _sha256(Path(a.input)))
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            p.error(f"invalid label audit: {exc}")
     report=prepare_dataset(a.input,a.out_dir,
         (a.train_ratio,a.valid_ratio,a.test_ratio),a.split_method,a.seed,
         a.cutoff,a.graph_samples,not a.no_mattersim_tools)
+    if audit is not None:
+        write_label_audit(report, a.out_dir, audit)
     summary={k:v for k,v in report.items() if k!="splits"}
     summary["splits"]={k:v["count"] for k,v in report["splits"].items()}
     print(json.dumps(summary,indent=2))
