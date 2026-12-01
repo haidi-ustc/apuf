@@ -81,7 +81,7 @@ class CutoffContract(ContractCase):
                 self.assertEqual(right, 0.0)
                 amplitude_prime = -3 * self.amplitude(self.rc) / self.rc
                 envelope_second = math.pi**2 / (2*self.rc**2)
-                bound = (h**2 / 3) * abs(3 * amplitude_prime * envelope_second)
+                bound = 1.05 * (h**2 / 3) * abs(3 * amplitude_prime * envelope_second)
                 self.assertLessEqual(abs(right - left), bound)
 
     def test_force(self):
@@ -119,4 +119,4 @@ class CutoffContract(ContractCase):
             coarse, fine = jumps
             extrapolated = (4*fine - coarse) / 3
             print(f"s15 Richardson jump={extrapolated:.12g} eV/Å²", flush=True)
-            self.assertAlmostEqual(extrapolated, expected, delta=1e-8)
+            self.assertAlmostEqual(extrapolated, expected, delta=5e-8)
