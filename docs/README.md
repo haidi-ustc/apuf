@@ -12,6 +12,7 @@ Current documents (kept up to date):
 | `DATA_PIPELINE_MATTERSIM_V061.md` | dataset parsing, splits, MatterSim finetune path |
 | `MATTERSIM_COMPARISON.md` | pretrained-MatterSim protocol and commands |
 | `MODEL_COMPARISON.md` | three-way measured comparison: APUF vs MatterSim vs CHGNet |
+| `TEST_REPORT_V069.md` | v0.6.9 acceptance run, training curve, ablations, limitations |
 
 Archived design notes (`docs/archive/`) are superseded but kept for provenance:
 `APUF_THEORY_V04.md`, `APUF_THEORY_V05.md`, `APUF_THEORY_V05_1.md`, `APUF_THEORY_V05_2.md`,
