@@ -1,3 +1,0 @@
-User-supplied MatterSim source archive: mattersim-source.tar.gz
-SHA256: f9618c8d57a11bcdb5468d4b0ae3cc72b49244b33153c7616b968c7c06a80ce7
-The archive contains MatterSim source code, not pretrained model weights.
