@@ -1,0 +1,18 @@
+{
+  "model": "CHGNet-scratch",
+  "parameters": 72733,
+  "dim": 40,
+  "n_conv": 2,
+  "lr": 0.0005,
+  "structures_seen": 10000,
+  "batch_size": 8,
+  "seed": 42,
+  "wall_seconds": 545.1723353862762,
+  "test": {
+    "energy_mae_eV_atom": 0.170846,
+    "force_mae_eV_A": 0.096819,
+    "stress_mae_eV_A3": 0.0011870538961243592,
+    "stress_mae_GPa": 0.190187
+  },
+  "test_frames": 750
+}

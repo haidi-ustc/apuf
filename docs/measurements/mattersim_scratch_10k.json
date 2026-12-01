@@ -1,0 +1,151 @@
+{
+  "model": "M3Gnet (MatterSim, from scratch)",
+  "pretrained_weights": false,
+  "mattersim_version": "1.1.0",
+  "torch_version": "2.2.0+cu121",
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 4090 D",
+  "parameters": 75593,
+  "config": {
+    "num_blocks": 3,
+    "units": 36,
+    "max_l": 3,
+    "max_n": 3,
+    "cutoff": 5.0,
+    "threebody_cutoff": 4.0,
+    "normalize": true,
+    "lr": 0.001,
+    "loss": "mse",
+    "force_loss_ratio": 1.0,
+    "stress_loss_ratio": 0.1,
+    "optimizer": "Adam(eps=1e-7)",
+    "scheduler": "StepLR(step_size=10, gamma=0.95) per epoch",
+    "grad_clip": 1.0,
+    "ema_decay": 0.99
+  },
+  "budget": {
+    "epochs": 10,
+    "structures_per_epoch": 1000,
+    "structures_total": 10000,
+    "batch_size": 8,
+    "optimizer_updates": 1250,
+    "sampler": "train_apuf.CoverageShuffle",
+    "seed": 42
+  },
+  "split": {
+    "train": "/home/mvd/dev/pes/driver/results/s06_long/split/train.extxyz",
+    "valid": "/home/mvd/dev/pes/driver/results/s06_long/split/valid.extxyz",
+    "test": "/home/mvd/dev/pes/driver/results/s06_long/split/test.extxyz",
+    "counts": [
+      6008,
+      751,
+      750
+    ]
+  },
+  "best_epoch": 10,
+  "selection": "lowest MatterSim val_loss, EMA weights",
+  "test_metrics": {
+    "energy_mae_eV_atom": 0.011599518140157064,
+    "force_mae_eV_A": 0.025604499551819527,
+    "stress_mae_eV_A3": 0.0007768150670910009
+  },
+  "test_constant_predictor_energy_mae_eV_atom": 0.22988519006467206,
+  "test_energy_mae_over_constant": 0.05045787480652342,
+  "train_wall_seconds": 195.17541669899947,
+  "data_load_seconds": 11.279088278010022,
+  "graph_conversion_seconds": 16.080932498996845,
+  "test_eval_seconds": 5.181711365003139,
+  "gpu_peak_memory_mb": 401.18603515625,
+  "history": [
+    {
+      "epoch": 1,
+      "structures": 1000,
+      "val_loss": 0.5191358327865601,
+      "val_energy_mae_eV_atom_batchmean": 0.21234937012195587,
+      "val_force_mae_eV_A_batchmean": 0.11589006334543228,
+      "val_stress_mae_eV_A3_batchmean": 0.006614915241463655,
+      "elapsed_seconds": 18.93385025500902
+    },
+    {
+      "epoch": 2,
+      "structures": 1000,
+      "val_loss": 0.05863098427653313,
+      "val_energy_mae_eV_atom_batchmean": 0.04703624173998833,
+      "val_force_mae_eV_A_batchmean": 0.08099671453237534,
+      "val_stress_mae_eV_A3_batchmean": 0.0017177342401452549,
+      "elapsed_seconds": 37.23025459799101
+    },
+    {
+      "epoch": 3,
+      "structures": 1000,
+      "val_loss": 0.03533456474542618,
+      "val_energy_mae_eV_atom_batchmean": 0.02193310484290123,
+      "val_force_mae_eV_A_batchmean": 0.06601062417030334,
+      "val_stress_mae_eV_A3_batchmean": 0.001252725568489686,
+      "elapsed_seconds": 56.257347059989115
+    },
+    {
+      "epoch": 4,
+      "structures": 1000,
+      "val_loss": 0.026893634349107742,
+      "val_energy_mae_eV_atom_batchmean": 0.02459879033267498,
+      "val_force_mae_eV_A_batchmean": 0.054311204701662064,
+      "val_stress_mae_eV_A3_batchmean": 0.0010209876464094482,
+      "elapsed_seconds": 74.97257472199271
+    },
+    {
+      "epoch": 5,
+      "structures": 1000,
+      "val_loss": 0.018956920132040977,
+      "val_energy_mae_eV_atom_batchmean": 0.023220418021082878,
+      "val_force_mae_eV_A_batchmean": 0.04284236207604408,
+      "val_stress_mae_eV_A3_batchmean": 0.0008828656685248711,
+      "elapsed_seconds": 94.85446038100054
+    },
+    {
+      "epoch": 6,
+      "structures": 1000,
+      "val_loss": 0.01406179741024971,
+      "val_energy_mae_eV_atom_batchmean": 0.017094597220420837,
+      "val_force_mae_eV_A_batchmean": 0.03403417021036148,
+      "val_stress_mae_eV_A3_batchmean": 0.000793891733497805,
+      "elapsed_seconds": 114.62428413398447
+    },
+    {
+      "epoch": 7,
+      "structures": 1000,
+      "val_loss": 0.011225163005292416,
+      "val_energy_mae_eV_atom_batchmean": 0.011448176577687263,
+      "val_force_mae_eV_A_batchmean": 0.02955150604248047,
+      "val_stress_mae_eV_A3_batchmean": 0.0007391148441355739,
+      "elapsed_seconds": 134.50012364098802
+    },
+    {
+      "epoch": 8,
+      "structures": 1000,
+      "val_loss": 0.010640701279044151,
+      "val_energy_mae_eV_atom_batchmean": 0.011586301028728485,
+      "val_force_mae_eV_A_batchmean": 0.027434298768639565,
+      "val_stress_mae_eV_A3_batchmean": 0.0007396438607481635,
+      "elapsed_seconds": 154.87116487900494
+    },
+    {
+      "epoch": 9,
+      "structures": 1000,
+      "val_loss": 0.009141768328845501,
+      "val_energy_mae_eV_atom_batchmean": 0.009655539877712727,
+      "val_force_mae_eV_A_batchmean": 0.025631235912442207,
+      "val_stress_mae_eV_A3_batchmean": 0.0006967267835145545,
+      "elapsed_seconds": 174.87928273100988
+    },
+    {
+      "epoch": 10,
+      "structures": 1000,
+      "val_loss": 0.008808035403490067,
+      "val_energy_mae_eV_atom_batchmean": 0.0103605343028903,
+      "val_force_mae_eV_A_batchmean": 0.024183787405490875,
+      "val_stress_mae_eV_A3_batchmean": 0.0007065871583827242,
+      "elapsed_seconds": 195.16876680700807
+    }
+  ]
+}

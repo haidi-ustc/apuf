@@ -16,3 +16,10 @@ results/*.csv
 results/*.jsonl
 results/li_auto_split/
 results/mattersim_finetune/
+
+# Datasets stay outside the repository (data/Li.xyz is 23 MB and lives in pes/data/).
+# Only the small example file is tracked.
+data/
+*.extxyz
+*.xyz
+!examples/*.xyz

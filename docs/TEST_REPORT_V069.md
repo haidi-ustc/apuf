@@ -89,15 +89,16 @@ Same split, seed 42, batch 8; "structures" is the number of frames presented to 
 | APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 | ~540 s |
 | APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | ~1,400 s |
 | CHGNet (dim 40, 2 conv) | 72,733 | 10,000 | 0.17085 | 0.09682 | 0.001187 | 545 s |
-| CHGNet (dim 40, 2 conv) | 72,733 | 60,000 | _pending (running)_ | _pending_ | _pending_ | — |
+| CHGNet (dim 40, 2 conv) | 72,733 | 60,000 | 0.08210 | 0.04788 | 0.000893 | 3,152 s |
 | APUF v0.6.5, no radial scalars | 75,405 | 10,000 | 0.1067 (valid) | 0.0527 | 0.0209 | ~540 s |
 | constant predictor | — | — | 0.2299 | — | — | — |
 
 Reading: at equal parameters and equal data, MatterSim's M3GNet is the strongest of the three —
 ~1.8× better on energy and ~8× on stress at 60k, with forces essentially tied with APUF. CHGNet
-at 10k is far outside its design regime (its published recipe is tens of epochs over MPtrj) and
-still has the second-best stress error; its energy error at that budget is only 25% better than
-a constant. APUF's case is not the last 0.005 eV/atom: it is 76k parameters in one Python file,
+is worst on energy and force at both budgets (0.171 → 0.082 eV/atom between 10k and 60k) but has
+the second-best stress error and is the slowest per structure (3,152 s for 60k). At 10k its
+energy error is only 25% better than a constant predictor; the comparison is outside its normal
+training regime either way. APUF's case is not the last 0.005 eV/atom: it is 76k parameters in one Python file,
 with a Lean-checked invariant/scaling theory and a 57-test suite.
 
 ## 6. Physical sanity check (bcc Li)

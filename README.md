@@ -85,6 +85,8 @@ Full protocol and per-run notes: `docs/MODEL_COMPARISON.md`.
 | APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 |
 | MatterSim M3Gnet, from scratch | 75,593 | 60,000 | 0.00592 | 0.01648 | 0.000452 |
 | MatterSim M3Gnet, from scratch | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000780 |
+| CHGNet, from scratch | 72,733 | 60,000 | 0.08210 | 0.04788 | 0.000893 |
+| CHGNet, from scratch | 72,733 | 10,000 | 0.17085 | 0.09682 | 0.001187 |
 | constant predictor | — | — | 0.2299 | — | — |
 
 The v0.6.5 model without radial scalars reached 0.1067 eV/atom at the same 10k budget, and
