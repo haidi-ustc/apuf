@@ -18,8 +18,8 @@
     "cuda_build": "12.1",
     "gpu": "NVIDIA GeForce RTX 4090 D",
     "git": {
-      "commit": "11458bc282b0003108bb3f0dbbe11b0a13842271",
-      "dirty": true
+      "commit": "ff4961235b3abdcdfe8e376286308dd8a9d3833b",
+      "dirty": false
     }
   },
   "definitions": {
@@ -42,11 +42,11 @@
         32
       ],
       "energy_mae_eV_atom": 0.0077751399949193,
-      "force_mae_eV_A": 0.027545729652047157,
-      "archived_stress_mae_eV_A3": 0.0011332737049087882,
-      "archived_stress_mae_GPa": 0.18157046349722586,
-      "stress_mae_eV_A3": 0.0014087134541426974,
-      "stress_mae_GPa": 0.22570077616338427,
+      "force_mae_eV_A": 0.027545733377337456,
+      "archived_stress_mae_eV_A3": 0.00113327382132411,
+      "archived_stress_mae_GPa": 0.18157048214901655,
+      "stress_mae_eV_A3": 0.0014087134707869227,
+      "stress_mae_GPa": 0.22570077883008313,
       "constant_predictor_energy_mae_eV_atom": 0.2559727393539258,
       "eval_mean_diagnostic_mae_eV_atom": 0.2559727393539258,
       "mean_label_eV_atom": -1.7065599113153924
@@ -59,12 +59,12 @@
       "atom_counts": [
         16
       ],
-      "energy_mae_eV_atom": 0.004394193645566702,
-      "force_mae_eV_A": 0.014470193535089493,
-      "archived_stress_mae_eV_A3": 0.0005957014509476721,
-      "archived_stress_mae_GPa": 0.09544189376849983,
-      "stress_mae_eV_A3": 0.000751169990246376,
-      "stress_mae_GPa": 0.12035069966193077,
+      "energy_mae_eV_atom": 0.004394197836518288,
+      "force_mae_eV_A": 0.014470197260379791,
+      "archived_stress_mae_eV_A3": 0.0005957013927400112,
+      "archived_stress_mae_GPa": 0.09544188444260449,
+      "stress_mae_eV_A3": 0.0007511699252223806,
+      "stress_mae_GPa": 0.12035068924393824,
       "constant_predictor_energy_mae_eV_atom": 0.11633879642703086,
       "eval_mean_diagnostic_mae_eV_atom": 0.07544217977193303,
       "mean_label_eV_atom": -1.8001154166095206
@@ -81,10 +81,10 @@
       ],
       "energy_mae_eV_atom": 0.006790725514292717,
       "force_mae_eV_A": 0.020318925380706787,
-      "archived_stress_mae_eV_A3": 0.0007569456356577575,
-      "archived_stress_mae_GPa": 0.12127606006674539,
-      "stress_mae_eV_A3": 0.0009649641674185464,
-      "stress_mae_GPa": 0.1546043028947732,
+      "archived_stress_mae_eV_A3": 0.0007569455192424357,
+      "archived_stress_mae_GPa": 0.1212760414149547,
+      "stress_mae_eV_A3": 0.0009649640688096829,
+      "stress_mae_GPa": 0.15460428709589163,
       "constant_predictor_energy_mae_eV_atom": 0.1102001065214093,
       "eval_mean_diagnostic_mae_eV_atom": 0.10318975198221354,
       "mean_label_eV_atom": -1.7453668677333
