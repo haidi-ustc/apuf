@@ -17,7 +17,7 @@
 
 Version strings stay at 0.7.0 until the driver's measurements pass the s10 rev-2 acceptance gate.
 
-- Stage s15 adds seeded periodic graph, descriptor invariance and cosine cutoff regularity tests, with the float64 parity tolerances and one-sided curvature prediction in the physics contract.
+- Stage s15 adds seeded periodic graph, descriptor invariance and cosine cutoff regularity tests, including both sparse builders, coincidence force scales, a precision-straddling pair, skin reuse across the cutoff, Richardson curvature and retained extxyz failure fixtures.
 - `src/neighbors.py`: exact numpy periodic neighbour builder (`numpy_neighbor_arrays`). It wraps
   positions to fractional coordinates, searches `floor((cutoff+skin)/h_k)+1` images per periodic
   axis (`h_k` = plane spacing), restores shifts to the caller's (unwrapped) convention, and

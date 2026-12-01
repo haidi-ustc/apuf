@@ -1,9 +1,13 @@
 """Small CPU fixtures shared by the stage s15 unittest discovery modules."""
+from contextlib import contextmanager
 from itertools import product
+from pathlib import Path
+import unittest
 
 import numpy as np
 import torch
 from ase import Atoms
+from ase.io import write
 
 from src.apuf_invariant import APUFInvariant, energy_force_stress
 from src.neighbors import build_neighbor_graph, dense_reference_graph, edge_rows
@@ -43,6 +47,29 @@ def geometry(seed, atoms, cutoff=RC):
                 pbc=atoms.pbc.tolist())
 
 
+def retain_failure(test, seed, frames, cutoff):
+    directory = Path(__file__).resolve().parents[1] / "results" / "test_failures"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{test}-{seed}.extxyz"
+    for atoms in frames:
+        frame = atoms.copy()
+        # extxyz position columns use eight decimals; preserve sub-clamp probes too.
+        frame.info.update(seed=seed, cutoff=cutoff, positions_float64=frame.positions.copy())
+        write(str(path), frame, format="extxyz", append=True)
+    return path
+
+
+class ContractCase(unittest.TestCase):
+    @contextmanager
+    def case(self, seed, atoms, cutoff=RC, related=(), **details):
+        with self.subTest(**geometry(seed, atoms, cutoff), **details):
+            try:
+                yield
+            except Exception as exc:
+                path = retain_failure(self._testMethodName, seed, (atoms, *related), cutoff)
+                raise AssertionError(f"{exc} (seed={seed}, geometry={path})") from exc
+
+
 def reference(atoms, radius, dtype=torch.float64):
     # For |d| < r, |(d @ inv(H))_k| <= r * |inv(H)[:, k]|.
     # Include the atom-to-atom fractional span, also for unwrapped inputs.
@@ -72,10 +99,14 @@ def evaluate(model, atoms, graph=None, dense=False):
     return tuple(value.detach() for value in values)
 
 
-def assert_efs(actual, expected):
-    # Same float64 comparison budget as test_sparse_geometry_v070.
-    for value, target, tol in zip(actual, expected, (1e-10, 2e-9, 2e-9)):
-        torch.testing.assert_close(value, target, atol=tol, rtol=tol)
+INVARIANCE_ATOL = (1e-12, 1e-11, 1e-12)
+# Independent descriptor implementations, with different contraction/reduction orders.
+PARITY_TOL = (1e-10, 2e-9, 2e-9)
+
+
+def assert_efs(actual, expected, atol=INVARIANCE_ATOL, rtol=(0., 0., 0.)):
+    for value, target, absolute, relative in zip(actual, expected, atol, rtol):
+        torch.testing.assert_close(value, target, atol=absolute, rtol=relative)
 
 
 def single_thread(test_class):
