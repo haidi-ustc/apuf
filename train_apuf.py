@@ -4,6 +4,8 @@ import argparse, json, random, time, csv
 from pathlib import Path
 import numpy as np
 import torch
+
+GPA_PER_EV_A3 = 160.21766208  # 1 eV/A^3 in GPa
 from src.apuf_invariant import APUFInvariant, energy_force_stress
 from src.data_pipeline import load_ase_atoms, prepare_dataset
 
@@ -151,8 +153,19 @@ def fit_elemental_reference(model, structures, device):
     return {str(int(z)):float(baseline[z]) for z in elements}
 
 
+def stress_residual_for_loss(prediction, target, unit="eV_A3"):
+    """Return stress residual in the optimization unit; metrics remain in eV/A^3."""
+    residual = prediction - target
+    if unit == "GPa":
+        return residual * GPA_PER_EV_A3
+    if unit == "eV_A3":
+        return residual
+    raise ValueError(f"unsupported stress_loss_unit={unit!r}")
+
+
 def training_sample_loss(model, item, do_stress, batch_n, stress_n,
-                         lambda_energy, lambda_force, lambda_stress):
+                         lambda_energy, lambda_force, lambda_stress,
+                         stress_loss_unit="eV_A3"):
     """Loss of one structure exactly as the training loop accumulates it.
 
     Returns (loss, le, lf, ls) with ls None when no stress term was added.
@@ -169,8 +182,9 @@ def training_sample_loss(model, item, do_stress, batch_n, stress_n,
     loss=(lambda_energy*le+lambda_force*lf)/batch_n
     ls=None
     if do_stress and stress is not None and item["stress"] is not None:
-        ls=(stress-item["stress"]).square().mean()
-        # One or a few stress samples estimate the batch-average stress loss.
+        stress_residual = stress_residual_for_loss(stress, item["stress"], stress_loss_unit)
+        ls=stress_residual.square().mean()
+        # Metrics remain in eV/A^3; only the optimization residual is converted.
         loss=loss+lambda_stress*ls/max(1,stress_n)
     return loss,le,lf,ls
 
@@ -202,6 +216,7 @@ def evaluate(model, cache, device):
         "energy_mae_eV_atom":float((e_sum/max(e_count,1)).item()),
         "force_mae_eV_A":float((f_sum/max(f_count,1)).item()),
         "stress_mae_eV_A3":float((s_sum/max(s_count,1)).item()) if s_count else None,
+        "stress_mae_GPa":float((s_sum/max(s_count,1)).item())*GPA_PER_EV_A3 if s_count else None,
     }
 
 
@@ -282,11 +297,17 @@ def build_arg_parser():
                     help="sparse graph builder; numpy is exact image-shell enumeration and "
                          "falls back to ASE for non-periodic/degenerate cells or >2e6 candidates")
     ap.add_argument("--device",default="auto",choices=["auto","cpu","cuda"])
+    ap.add_argument("--tf32",choices=["on","off"],default="off",
+                    help="TF32 matmul mode; off is recommended for stress/strain parity")
+    ap.add_argument("--grad-clip",type=float,default=10.0,
+                    help="global gradient norm clip; 0 disables clipping")
     ap.add_argument("--lambda-energy",type=float,default=1.0)
-    ap.add_argument("--lambda-force",type=float,default=10.0)
-    ap.add_argument("--lambda-stress",type=float,default=1.0)
-    ap.add_argument("--stress-per-batch",type=int,default=1,
-                    help="number of stress-labelled structures sampled per optimizer batch")
+    ap.add_argument("--lambda-force",type=float,default=1.0)
+    ap.add_argument("--lambda-stress",type=float,default=0.1)
+    ap.add_argument("--stress-loss-unit",choices=["eV_A3","GPa"],default="GPa",
+                    help="unit used only inside stress MSE; reported stress MAE stays eV/A^3")
+    ap.add_argument("--stress-per-batch",type=int,default=None,
+                    help="number of stress-labelled structures sampled per optimizer batch; default is the full batch")
     ap.add_argument("--max-train",type=int,default=0)
     ap.add_argument("--max-steps-per-epoch",type=int,default=1500,
                     help="structures sampled per epoch; 0 uses all training structures")
@@ -305,6 +326,9 @@ def main():
     ap=build_arg_parser()
     args=ap.parse_args()
     if args.batch_size<1: ap.error("--batch-size must be >=1")
+    if args.grad_clip<0: ap.error("--grad-clip must be >=0")
+    if args.stress_per_batch is None:
+        args.stress_per_batch=args.batch_size
     if args.stress_per_batch<0: ap.error("--stress-per-batch must be >=0")
     if min(args.score_energy_scale,args.score_force_scale,args.score_stress_scale)<=0:
         ap.error("score scales must be positive")
@@ -319,8 +343,8 @@ def main():
         raise RuntimeError("CUDA requested but unavailable")
     device=torch.device(device_name)
     if device.type=="cuda":
-        torch.backends.cuda.matmul.allow_tf32=True
-        torch.backends.cudnn.allow_tf32=True
+        torch.backends.cuda.matmul.allow_tf32=(args.tf32=="on")
+        torch.backends.cudnn.allow_tf32=(args.tf32=="on")
         torch.cuda.reset_peak_memory_stats(device)
 
     print(f"[APUF] started={started} device={device} torch={torch.__version__} cuda={torch.version.cuda}",flush=True)
@@ -413,7 +437,9 @@ def main():
     steps_per_epoch=min(len(train),args.max_steps_per_epoch) if args.max_steps_per_epoch else len(train)
     print(f"[TRAIN] epochs={args.epochs} train={len(train)} sampled_per_epoch={steps_per_epoch} "
           f"effective_batch_size={args.batch_size} optimizer_updates={int(np.ceil(steps_per_epoch/args.batch_size))} "
-          f"stress_per_batch={args.stress_per_batch} shuffle={not args.no_shuffle}",flush=True)
+          f"stress_per_batch={args.stress_per_batch} stress_loss_unit={args.stress_loss_unit} "
+          f"lambda_E/F/S={args.lambda_energy}/{args.lambda_force}/{args.lambda_stress} "
+          f"shuffle={not args.no_shuffle}",flush=True)
     train_start=time.perf_counter()
 
     for epoch in range(1,args.epochs+1):
@@ -447,7 +473,8 @@ def main():
                 do_stress=ix in stress_selected
                 loss,le,lf,ls=training_sample_loss(
                     model,item,do_stress,batch_n,len(stress_selected),
-                    args.lambda_energy,args.lambda_force,args.lambda_stress)
+                    args.lambda_energy,args.lambda_force,args.lambda_stress,
+                    args.stress_loss_unit)
                 if ls is not None:
                     stress_sample_count+=1
                     batch_s_values.append(ls.detach())
@@ -457,8 +484,14 @@ def main():
                 batch_f_value=batch_f_value+lf.detach()/batch_n
                 global_step+=1
 
-            grad_norm=torch.nn.utils.clip_grad_norm_(model.parameters(),10.0)
-            grad_norms.append(grad_norm.detach())
+            if args.grad_clip>0:
+                grad_norm=torch.nn.utils.clip_grad_norm_(model.parameters(),args.grad_clip)
+                grad_norms.append(grad_norm.detach())
+            else:
+                grad_norm=torch.linalg.vector_norm(torch.stack([
+                    p.grad.detach().norm() for p in model.parameters() if p.grad is not None
+                ])) if any(p.grad is not None for p in model.parameters()) else torch.zeros((),device=device)
+                grad_norms.append(grad_norm.detach())
             opt.step()
             optimizer_updates+=1
             losses.append(batch_loss_value.detach())
@@ -559,7 +592,12 @@ def main():
         "neighbor_skin":args.neighbor_skin,"neighbor_builder":args.neighbor_builder,
         "neighbor_stats_per_split":split_stats if args.neighbor_backend=="sparse" else None,
         "lambda_energy":args.lambda_energy,"lambda_force":args.lambda_force,
-        "lambda_stress":args.lambda_stress,
+        "lambda_stress":args.lambda_stress,"stress_loss_unit":args.stress_loss_unit,
+        "tf32":args.tf32,"grad_clip":args.grad_clip,
+        "stress_loss_equivalent_eV_A3_weight":(
+            args.lambda_stress * GPA_PER_EV_A3**2 if args.stress_loss_unit=="GPa"
+            else args.lambda_stress
+        ),
         "mean_directed_degree":(float(np.mean([item["edge_index"].shape[1]/item["natoms"] for item in train_cache]))
                                 if args.neighbor_backend=="sparse" and train_cache else None),
         "radial_species":args.radial_species,"angular_quadrupole":args.angular_quadrupole,

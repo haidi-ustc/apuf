@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.2 — stress-unit harmonization and three-framework protocol
+
+- Added APUF `--stress-loss-unit GPa`; only the stress residual used in MSE is converted, while metrics remain in eV/A^3 and GPa.
+- Added configurable APUF gradient clipping and TF32 control; comparison profile uses TF32 off and clip norm 1.
+- Harmonized from-scratch comparison coefficients to E=1, F=1, S=0.1 with stress in GPa.
+- Common comparison supervises all labelled stress structures per batch.
+- MatterSim common comparison fits train-only elemental energy shift and disables optional force RMS scaling by default.
+- CHGNet comparator now fits AtomRef on train-only structures and uses the same CoverageShuffle sample sequence as APUF/MatterSim.
+- Added `benchmarks/compare_three_models.py` for sequential cross-environment APUF/MatterSim/CHGNet runs and unified test metrics.
+- Added stress unit conversion and comparison protocol tests.
+
+
 ## Unreleased — v0.7.1 candidate (S1–S3 code; not yet accepted)
 
 Version strings stay at 0.7.0 until the driver's measurements pass the s10 rev-2 acceptance gate.

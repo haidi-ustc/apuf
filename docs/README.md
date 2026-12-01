@@ -22,3 +22,5 @@ and remain reachable through git history. Nothing in this repository imports the
 Where a number appears in more than one place, the source of truth is the run artifact in
 `results/` or the measured table in `MODEL_COMPARISON.md`; prose dates back to the release
 that produced it.
+
+| `THREE_MODEL_FAIR_COMPARISON_V072.md` | common GPa stress-loss profile and APUF/MatterSim/CHGNet comparison protocol |

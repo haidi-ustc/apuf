@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Run APUF, MatterSim-M3GNet and CHGNet from scratch on one shared split/budget.
+
+Each framework runs in its own Python environment if requested. Runs are
+sequential on the same selected device to avoid GPU contention.
+"""
+from __future__ import annotations
+import argparse, json, os, subprocess, sys, time
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+GPA=160.21766208
+
+
+def run_command(label, python, command, cwd, log_path):
+    log_path.parent.mkdir(parents=True,exist_ok=True)
+    full=[python]+command
+    print(f"[RUN:{label}] "+" ".join(map(str,full)),flush=True)
+    start=time.perf_counter()
+    with log_path.open("w",encoding="utf-8") as f:
+        proc=subprocess.run(full,cwd=cwd,stdout=f,stderr=subprocess.STDOUT,text=True)
+    elapsed=time.perf_counter()-start
+    if proc.returncode:
+        raise RuntimeError(f"{label} failed ({proc.returncode}); inspect {log_path}")
+    print(f"[DONE:{label}] wall={elapsed:.1f}s log={log_path}",flush=True)
+    return elapsed
+
+
+def read_json(path):
+    p=Path(path)
+    if not p.exists():
+        raise FileNotFoundError(p)
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def normalize_row(name, params, wall, metrics, details):
+    stress=metrics.get("stress_mae_eV_A3")
+    stress_gpa=metrics.get("stress_mae_GPa")
+    if stress_gpa is None and stress is not None:
+        stress_gpa=stress*GPA
+    return {
+        "model":name,"parameters":params,"train_wall_seconds":wall,
+        "energy_mae_eV_atom":metrics.get("energy_mae_eV_atom"),
+        "force_mae_eV_A":metrics.get("force_mae_eV_A"),
+        "stress_mae_eV_A3":stress,"stress_mae_GPa":stress_gpa,
+        "details":details,
+    }
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--train",required=True)
+    ap.add_argument("--valid",required=True)
+    ap.add_argument("--test",required=True)
+    ap.add_argument("--epochs",type=int,default=10)
+    ap.add_argument("--max-steps-per-epoch",type=int,default=1000)
+    ap.add_argument("--batch-size",type=int,default=8)
+    ap.add_argument("--seed",type=int,default=42)
+    ap.add_argument("--lr",type=float,default=5e-4,
+                    help="shared initial learning rate; optimizer/scheduler types remain framework-native")
+    ap.add_argument("--device",choices=["auto","cpu","cuda"],default="auto")
+    ap.add_argument("--out-dir",default="results/compare_three")
+    ap.add_argument("--python-apuf",default=sys.executable)
+    ap.add_argument("--python-mattersim",default=sys.executable)
+    ap.add_argument("--python-chgnet",default=sys.executable)
+    ap.add_argument("--skip-apuf",action="store_true")
+    ap.add_argument("--skip-mattersim",action="store_true")
+    ap.add_argument("--skip-chgnet",action="store_true")
+    ap.add_argument("--neighbor-skin",type=float,default=0.5)
+    ap.add_argument("--common-force-weight",type=float,default=1.0)
+    ap.add_argument("--common-stress-weight",type=float,default=0.1)
+    ap.add_argument("--apuf-grad-clip",type=float,default=1.0)
+    ap.add_argument("--apuf-hidden",type=int,default=64)
+    ap.add_argument("--apuf-rank",type=int,default=8)
+    ap.add_argument("--apuf-radial-channels",type=int,default=4)
+    ap.add_argument("--mattersim-units",type=int,default=36)
+    ap.add_argument("--chgnet-dim",type=int,default=40)
+    ap.add_argument("--chgnet-n-conv",type=int,default=2)
+    a=ap.parse_args()
+    if a.epochs<1 or a.batch_size<1 or a.max_steps_per_epoch<0:
+        ap.error("epochs/batch-size must be >=1 and max-steps-per-epoch >=0")
+    if min(a.common_force_weight,a.common_stress_weight)<0:
+        ap.error("loss weights must be non-negative")
+
+    out=Path(a.out_dir).resolve(); out.mkdir(parents=True,exist_ok=True)
+    train=Path(a.train).resolve(); valid=Path(a.valid).resolve(); test=Path(a.test).resolve()
+    for p in (train,valid,test):
+        if not p.exists(): raise FileNotFoundError(p)
+    steps=a.max_steps_per_epoch
+    if steps==0:
+        # Each framework interprets 0 as full training split.
+        pass
+    common={
+        "energy":1.0,"force":a.common_force_weight,
+        "stress":a.common_stress_weight,"stress_unit":"GPa",
+        "criterion":"MSE","energy_unit":"eV/atom",
+        "force_unit":"eV/A","stress_metric_unit":"eV/A^3 and GPa",
+        "stress_supervision":"all labelled structures in every batch",
+    }
+    rows=[]; timings={}
+
+    if not a.skip_apuf:
+        apuf_dir=out/"apuf"; apuf_dir.mkdir(exist_ok=True)
+        ckpt=apuf_dir/"apuf.pt"
+        cmd=[
+            str(ROOT/"train_apuf.py"),"--train",str(train),"--valid",str(valid),"--test",str(test),
+            "--epochs",str(a.epochs),"--max-steps-per-epoch",str(steps),
+            "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
+            "--hidden",str(a.apuf_hidden),"--rank",str(a.apuf_rank),
+            "--radial-channels",str(a.apuf_radial_channels),
+            "--lambda-energy","1.0","--lambda-force",str(a.common_force_weight),
+            "--lambda-stress",str(a.common_stress_weight),"--stress-loss-unit","GPa",
+            "--stress-per-batch",str(a.batch_size),"--grad-clip",str(a.apuf_grad_clip),
+            "--tf32","off","--neighbor-backend","sparse","--neighbor-skin",str(a.neighbor_skin),
+            "--out",str(ckpt),
+        ]
+        elapsed=run_command("APUF",a.python_apuf,cmd,ROOT,apuf_dir/"train.log")
+        summary=read_json(apuf_dir/"training_timing.json")
+        metrics=summary.get("test_metrics") or {}
+        rows.append(normalize_row("APUF-Invariant",summary.get("parameters"),summary.get("training_wall_seconds",elapsed),metrics,
+                                  {"summary":str(apuf_dir/"training_timing.json"),
+                                   "loss_profile":common,"tf32":"off","neighbor":"sparse",
+                                   "checkpoint_selection":"APUF normalized E/F/S validation score"}))
+        timings["apuf_process_wall_seconds"]=elapsed
+
+    if not a.skip_mattersim:
+        ms_out=out/"mattersim.json"
+        cmd=[
+            str(ROOT/"benchmarks/compare_mattersim_scratch.py"),
+            "--train",str(train),"--valid",str(valid),"--test",str(test),
+            "--epochs",str(a.epochs),"--max-steps",str(steps),
+            "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
+            "--units",str(a.mattersim_units),
+            "--force-loss-ratio",str(a.common_force_weight),
+            "--stress-loss-ratio",str(a.common_stress_weight),
+            "--out",str(ms_out),
+        ]
+        elapsed=run_command("MatterSim-M3GNet",a.python_mattersim,cmd,ROOT,out/"mattersim.log")
+        result=read_json(ms_out)
+        rows.append(normalize_row("MatterSim M3GNet (scratch)",result.get("parameters"),
+                                  result.get("train_wall_seconds",elapsed),result.get("test_metrics",{}),
+                                  {"result":str(ms_out),"loss_profile":common,
+                                   "normalizer":result.get("config",{}).get("normalize"),
+                                   "force_rms_normalization":result.get("config",{}).get("force_rms_normalization"),
+                                   "checkpoint_selection":result.get("selection","lowest MatterSim val_loss, EMA weights")}))
+        timings["mattersim_process_wall_seconds"]=elapsed
+
+    if not a.skip_chgnet:
+        ch_out=out/"chgnet.json"
+        cmd=[
+            str(ROOT/"benchmarks/compare_chgnet_scratch.py"),
+            "--train",str(train),"--valid",str(valid),"--test",str(test),
+            "--epochs",str(a.epochs),"--max-steps-per-epoch",str(steps),
+            "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
+            "--dim",str(a.chgnet_dim),"--n-conv",str(a.chgnet_n_conv),
+            "--force-loss-ratio",str(a.common_force_weight),
+            "--stress-loss-ratio",str(a.common_stress_weight),
+            "--out",str(ch_out),
+        ]
+        elapsed=run_command("CHGNet",a.python_chgnet,cmd,ROOT,out/"chgnet.log")
+        result=read_json(ch_out)
+        rows.append(normalize_row("CHGNet (scratch)",result.get("parameters"),
+                                  result.get("wall_seconds"),result.get("test",{}),
+                                  {"result":str(ch_out),"loss_profile":common,
+                                   "atomref":result.get("atomref"),
+                                   "checkpoint_selection":"lowest CHGNet validation energy MAE (bestE)"}))
+        timings["chgnet_process_wall_seconds"]=elapsed
+
+    report={
+        "protocol":"three-framework-from-scratch-common-unit-loss-v1",
+        "data":{"train":str(train),"valid":str(valid),"test":str(test)},
+        "budget":{"epochs":a.epochs,"max_steps_per_epoch":steps,
+                  "batch_size":a.batch_size,"seed":a.seed,"device":a.device,
+                  "initial_learning_rate":a.lr},
+        "common_loss_profile":common,
+        "rows":rows,"process_wall_seconds":timings,
+        "comparability_notes":[
+            "All frameworks use MSE with energy per atom, forces in eV/A, and stress optimization in GPa^2.",
+            "APUF converts its eV/A^3 stress residual to GPa before applying lambda_stress; test metrics remain in both eV/A^3 and GPa.",
+            "APUF stress_per_batch equals batch_size, so every labelled structure in each batch contributes stress loss.",
+            "TF32 matmul is disabled in all three comparison subprocesses.",
+            "MatterSim uses train-only elemental energy shift; force RMS scaling is disabled by default in this common profile. Enable --normalize-forces only for a native-normalizer ablation.",
+            "CHGNet AtomRef is fitted by linear composition regression on the train split only.",
+            "Optimizer, scheduler, EMA, gradient clipping and internal architecture differ by framework; this is a controlled common-loss comparison, not an identical optimizer implementation.",
+            "All three scripts evaluate the same fixed test extxyz split. Never use test metrics for checkpoint or hyperparameter selection.",
+            "Run each framework in its own Python environment with --python-apuf/--python-mattersim/--python-chgnet when dependency versions conflict.",
+        ],
+    }
+    report_path=out/"three_model_comparison.json"
+    report_path.write_text(json.dumps(report,indent=2),encoding="utf-8")
+    print("\nMODEL | PARAMS | TRAIN_S | E_MAE(eV/atom) | F_MAE(eV/A) | S_MAE(GPa)")
+    for r in rows:
+        print(f"{r['model']} | {r['parameters']} | {r['train_wall_seconds']:.1f} | "
+              f"{r['energy_mae_eV_atom']:.6g} | {r['force_mae_eV_A']:.6g} | "
+              f"{r['stress_mae_GPa']:.6g}")
+    print(f"[REPORT] {report_path}")
+
+
+if __name__=="__main__":
+    main()

@@ -56,7 +56,9 @@ def parse_args(argv=None):
     ap.add_argument("--stress-loss-ratio", type=float, default=0.1,
                     help="weight on the stress MSE in GPa^2 (MatterSim convention)")
     ap.add_argument("--no-normalize", action="store_true",
-                    help="skip AtomScaling (per-species energy shift + force-RMS scale fitted on train)")
+                    help="skip all AtomScaling (not recommended for normal comparison)")
+    ap.add_argument("--normalize-forces", action="store_true",
+                    help="also apply per-species force RMS scaling; default is raw force units")
     ap.add_argument("--apuf-summary", default=None,
                     help="optional training_timing.json from train_apuf.py to print side by side")
     a = ap.parse_args(argv)
@@ -155,8 +157,10 @@ def evaluate(potential, graphs, a, m, device):
         s_err = (out["stresses"].double() - batch.stress.double())*m["GPa"]  # GPa -> eV/A^3
         s_sum += float(s_err.abs().sum())
         s_n += int(batch.stress.numel())
+    stress_eV_A3=s_sum/s_n
     return {"energy_mae_eV_atom": e_sum/e_n, "force_mae_eV_A": f_sum/f_n,
-            "stress_mae_eV_A3": s_sum/s_n}
+            "stress_mae_eV_A3": stress_eV_A3,
+            "stress_mae_GPa": stress_eV_A3 / m["GPa"]}
 
 
 def constant_predictor_mae(train_atoms, train_e, test_atoms, test_e):
@@ -194,6 +198,8 @@ def main(argv=None):
     random.seed(a.seed); np.random.seed(a.seed); torch.manual_seed(a.seed)
     if device == "cuda":
         torch.cuda.manual_seed_all(a.seed); torch.cuda.reset_peak_memory_stats()
+        torch.backends.cuda.matmul.allow_tf32=False
+        torch.backends.cudnn.allow_tf32=False
 
     t0 = time.perf_counter()
     tr = load_labelled(a.train, m); va = load_labelled(a.valid, m); te = load_labelled(a.test, m)
@@ -207,9 +213,12 @@ def main(argv=None):
     model = m["M3Gnet"](num_blocks=a.num_blocks, units=a.units, max_l=a.max_l, max_n=a.max_n,
                         cutoff=a.cutoff, threebody_cutoff=a.threebody_cutoff, device=device)
     if not a.no_normalize:
+        # Common comparison profile: fit the elemental energy reference on TRAIN only,
+        # but keep force targets in physical eV/A unless explicitly requested otherwise.
         model.set_normalizer(m["AtomScaling"](
             atoms=tr[0], total_energy=tr[1], forces=tr[2], verbose=False, max_z=model.max_z,
-            scale_key="per_species_forces_rms", shift_key="per_species_energy_mean_linear_reg",
+            scale_key=("per_species_forces_rms" if a.normalize_forces else None),
+            shift_key="per_species_energy_mean_linear_reg",
             device=device))
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     potential = m["Potential"](model, optimizer=None, scheduler="StepLR", device=device, lr=a.lr)
@@ -270,9 +279,14 @@ def main(argv=None):
         "parameters": n_params,
         "config": {"num_blocks": a.num_blocks, "units": a.units, "max_l": a.max_l, "max_n": a.max_n,
                    "cutoff": a.cutoff, "threebody_cutoff": a.threebody_cutoff,
-                   "normalize": not a.no_normalize, "lr": a.lr, "loss": a.loss,
+                    "normalize": not a.no_normalize,
+                    "force_rms_normalization": bool(a.normalize_forces and not a.no_normalize),
+                    "tf32": False,
+                    "energy_reference": "train_only_per_species_linear_regression" if not a.no_normalize else "none",
+                    "lr": a.lr, "loss": a.loss,
                    "force_loss_ratio": a.force_loss_ratio,
-                   "stress_loss_ratio": a.stress_loss_ratio, "optimizer": "Adam(eps=1e-7)",
+                    "stress_loss_ratio": a.stress_loss_ratio, "stress_loss_unit": "GPa",
+                    "energy_loss_ratio": 1.0, "optimizer": "Adam(eps=1e-7)",
                    "scheduler": "StepLR(step_size=10, gamma=0.95) per epoch",
                    "grad_clip": 1.0, "ema_decay": 0.99},
         "budget": {"epochs": a.epochs, "structures_per_epoch": steps,

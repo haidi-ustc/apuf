@@ -1,0 +1,292 @@
+/home/slave/anaconda3/envs/mlb-mattersim/lib/python3.10/site-packages/mattersim/__version__.py:2: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+  import pkg_resources
+[DATA] train=6007 valid=751 test=751 load_seconds=1.7 graph_seconds=5.5
+[MODEL] M3Gnet parameters=75593 blocks=3 units=36 max_l=3 max_n=3 normalize=True pretrained=False
+[32m2026-12-01 20:56:28.666[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:56:28.666[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 0 / 1[0m
+[32m2026-12-01 20:56:41.102[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 3.4383, MAE(e): 0.2240, MAE(f): 0.1363, MAE(s): 1.8114, Time: 12.44s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:56:44.948[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.7688, MAE(e): 0.0463, MAE(f): 0.0742, MAE(s): 1.3134, Time: 3.85s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 1, "structures": 1500, "val_loss": 0.7687509655952454, "val_energy_mae_eV_atom_batchmean": 0.046314604580402374, "val_force_mae_eV_A_batchmean": 0.07417602092027664, "val_stress_mae_eV_A3_batchmean": 0.008197838600845431, "elapsed_seconds": 16.286889680981403}
+[32m2026-12-01 20:56:44.952[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:56:44.952[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 1 / 2[0m
+[32m2026-12-01 20:56:56.482[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.3246, MAE(e): 0.0534, MAE(f): 0.0882, MAE(s): 0.5998, Time: 11.53s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:57:00.399[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0586, MAE(e): 0.0298, MAE(f): 0.0385, MAE(s): 0.3683, Time: 3.92s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 2, "structures": 1500, "val_loss": 0.058596353977918625, "val_energy_mae_eV_atom_batchmean": 0.029825441539287567, "val_force_mae_eV_A_batchmean": 0.03845077008008957, "val_stress_mae_eV_A3_batchmean": 0.0022988186245866855, "elapsed_seconds": 31.73765819199616}
+[32m2026-12-01 20:57:00.403[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:57:00.403[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 2 / 3[0m
+[32m2026-12-01 20:57:10.597[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0791, MAE(e): 0.0330, MAE(f): 0.0478, MAE(s): 0.3066, Time: 10.19s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:57:14.429[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0138, MAE(e): 0.0083, MAE(f): 0.0233, MAE(s): 0.1800, Time: 3.83s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 3, "structures": 1500, "val_loss": 0.013836362399160862, "val_energy_mae_eV_atom_batchmean": 0.008320982567965984, "val_force_mae_eV_A_batchmean": 0.023266538977622986, "val_stress_mae_eV_A3_batchmean": 0.0011232506126730244, "elapsed_seconds": 45.7672619309742}
+[32m2026-12-01 20:57:14.432[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:57:14.432[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 3 / 4[0m
+[32m2026-12-01 20:57:25.909[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0246, MAE(e): 0.0164, MAE(f): 0.0295, MAE(s): 0.2102, Time: 11.48s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:57:29.749[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0070, MAE(e): 0.0077, MAE(f): 0.0149, MAE(s): 0.1397, Time: 3.84s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 4, "structures": 1500, "val_loss": 0.006995702628046274, "val_energy_mae_eV_atom_batchmean": 0.007708519231528044, "val_force_mae_eV_A_batchmean": 0.014887925237417221, "val_stress_mae_eV_A3_batchmean": 0.000871750181282071, "elapsed_seconds": 61.08703643199988}
+[32m2026-12-01 20:57:29.753[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:57:29.753[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 4 / 5[0m
+[32m2026-12-01 20:57:41.280[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0180, MAE(e): 0.0131, MAE(f): 0.0221, MAE(s): 0.1890, Time: 11.53s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:57:45.171[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0050, MAE(e): 0.0061, MAE(f): 0.0131, MAE(s): 0.1315, Time: 3.89s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 5, "structures": 1500, "val_loss": 0.0050089615397155285, "val_energy_mae_eV_atom_batchmean": 0.0061375852674245834, "val_force_mae_eV_A_batchmean": 0.013081342913210392, "val_stress_mae_eV_A3_batchmean": 0.0008210356428539115, "elapsed_seconds": 76.50948147999588}
+[32m2026-12-01 20:57:45.174[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:57:45.174[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 5 / 6[0m
+[32m2026-12-01 20:57:54.541[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0227, MAE(e): 0.0199, MAE(f): 0.0181, MAE(s): 0.1837, Time: 9.37s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:57:58.360[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0038, MAE(e): 0.0079, MAE(f): 0.0126, MAE(s): 0.1174, Time: 3.82s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 6, "structures": 1500, "val_loss": 0.00379719166085124, "val_energy_mae_eV_atom_batchmean": 0.007871784269809723, "val_force_mae_eV_A_batchmean": 0.012592144310474396, "val_stress_mae_eV_A3_batchmean": 0.0007328202625899047, "elapsed_seconds": 89.69844446799834}
+[32m2026-12-01 20:57:58.363[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:57:58.363[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 6 / 7[0m
+[32m2026-12-01 20:58:09.962[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0119, MAE(e): 0.0128, MAE(f): 0.0179, MAE(s): 0.1490, Time: 11.60s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:58:13.859[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0034, MAE(e): 0.0086, MAE(f): 0.0126, MAE(s): 0.1108, Time: 3.90s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 7, "structures": 1500, "val_loss": 0.0033655338920652866, "val_energy_mae_eV_atom_batchmean": 0.008563325740396976, "val_force_mae_eV_A_batchmean": 0.01259680651128292, "val_stress_mae_eV_A3_batchmean": 0.0006913263125886343, "elapsed_seconds": 105.19767685999977}
+[32m2026-12-01 20:58:13.863[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:58:13.863[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 7 / 8[0m
+[32m2026-12-01 20:58:25.764[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0101, MAE(e): 0.0105, MAE(f): 0.0167, MAE(s): 0.1343, Time: 11.90s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:58:29.618[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0034, MAE(e): 0.0085, MAE(f): 0.0125, MAE(s): 0.1102, Time: 3.85s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 8, "structures": 1500, "val_loss": 0.003361634211614728, "val_energy_mae_eV_atom_batchmean": 0.008486541919410229, "val_force_mae_eV_A_batchmean": 0.012469974346458912, "val_stress_mae_eV_A3_batchmean": 0.0006878825427885875, "elapsed_seconds": 120.9564862359839}
+[32m2026-12-01 20:58:29.622[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:58:29.622[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 8 / 9[0m
+[32m2026-12-01 20:58:39.890[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0123, MAE(e): 0.0118, MAE(f): 0.0172, MAE(s): 0.1500, Time: 10.27s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:58:43.261[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0033, MAE(e): 0.0085, MAE(f): 0.0124, MAE(s): 0.1086, Time: 3.37s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 9, "structures": 1500, "val_loss": 0.00332894385792315, "val_energy_mae_eV_atom_batchmean": 0.008502183482050896, "val_force_mae_eV_A_batchmean": 0.012415367178618908, "val_stress_mae_eV_A3_batchmean": 0.0006779285111467052, "elapsed_seconds": 134.59897280897712}
+[32m2026-12-01 20:58:43.264[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:58:43.264[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 9 / 10[0m
+[32m2026-12-01 20:58:54.792[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0106, MAE(e): 0.0107, MAE(f): 0.0172, MAE(s): 0.1427, Time: 11.53s, lr: 0.00050000
+[0m
+[32m2026-12-01 20:58:58.676[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0033, MAE(e): 0.0090, MAE(f): 0.0123, MAE(s): 0.1070, Time: 3.88s, lr: 0.00050000
+[0m
+[EPOCH] {"epoch": 10, "structures": 1500, "val_loss": 0.003286054590716958, "val_energy_mae_eV_atom_batchmean": 0.009021662175655365, "val_force_mae_eV_A_batchmean": 0.012309825979173183, "val_stress_mae_eV_A3_batchmean": 0.0006681409597679268, "elapsed_seconds": 150.01453322797897}
+[32m2026-12-01 20:58:58.679[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:58:58.679[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 10 / 11[0m
+[32m2026-12-01 20:59:10.153[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0083, MAE(e): 0.0091, MAE(f): 0.0159, MAE(s): 0.1237, Time: 11.47s, lr: 0.00047500
+[0m
+[32m2026-12-01 20:59:14.011[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0032, MAE(e): 0.0090, MAE(f): 0.0122, MAE(s): 0.1070, Time: 3.86s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 11, "structures": 1500, "val_loss": 0.003242596285417676, "val_energy_mae_eV_atom_batchmean": 0.009015313349664211, "val_force_mae_eV_A_batchmean": 0.012178740464150906, "val_stress_mae_eV_A3_batchmean": 0.0006678695690373472, "elapsed_seconds": 165.34980472899042}
+[32m2026-12-01 20:59:14.015[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:59:14.015[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 11 / 12[0m
+[32m2026-12-01 20:59:25.460[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0051, MAE(e): 0.0086, MAE(f): 0.0155, MAE(s): 0.1129, Time: 11.45s, lr: 0.00047500
+[0m
+[32m2026-12-01 20:59:28.112[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0031, MAE(e): 0.0085, MAE(f): 0.0121, MAE(s): 0.1043, Time: 2.65s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 12, "structures": 1500, "val_loss": 0.0031337535474449396, "val_energy_mae_eV_atom_batchmean": 0.008505498059093952, "val_force_mae_eV_A_batchmean": 0.012113024480640888, "val_stress_mae_eV_A3_batchmean": 0.0006510809645606439, "elapsed_seconds": 179.450048572995}
+[32m2026-12-01 20:59:28.116[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:59:28.116[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 12 / 13[0m
+[32m2026-12-01 20:59:39.660[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0079, MAE(e): 0.0097, MAE(f): 0.0158, MAE(s): 0.1300, Time: 11.54s, lr: 0.00047500
+[0m
+[32m2026-12-01 20:59:43.487[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0030, MAE(e): 0.0088, MAE(f): 0.0119, MAE(s): 0.1019, Time: 3.83s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 13, "structures": 1500, "val_loss": 0.003016490489244461, "val_energy_mae_eV_atom_batchmean": 0.008801308460533619, "val_force_mae_eV_A_batchmean": 0.011941376142203808, "val_stress_mae_eV_A3_batchmean": 0.0006361226664178821, "elapsed_seconds": 194.82525400197483}
+[32m2026-12-01 20:59:43.490[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:59:43.490[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 13 / 14[0m
+[32m2026-12-01 20:59:54.969[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0052, MAE(e): 0.0082, MAE(f): 0.0156, MAE(s): 0.1125, Time: 11.48s, lr: 0.00047500
+[0m
+[32m2026-12-01 20:59:58.804[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0029, MAE(e): 0.0093, MAE(f): 0.0118, MAE(s): 0.0990, Time: 3.83s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 14, "structures": 1500, "val_loss": 0.0029220981523394585, "val_energy_mae_eV_atom_batchmean": 0.009267742745578289, "val_force_mae_eV_A_batchmean": 0.011782103218138218, "val_stress_mae_eV_A3_batchmean": 0.000617800211383016, "elapsed_seconds": 210.14220353099518}
+[32m2026-12-01 20:59:58.807[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 20:59:58.807[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 14 / 15[0m
+[32m2026-12-01 21:00:10.297[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0062, MAE(e): 0.0090, MAE(f): 0.0157, MAE(s): 0.1147, Time: 11.49s, lr: 0.00047500
+[0m
+[32m2026-12-01 21:00:12.824[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0028, MAE(e): 0.0086, MAE(f): 0.0117, MAE(s): 0.0972, Time: 2.53s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 15, "structures": 1500, "val_loss": 0.002839208347722888, "val_energy_mae_eV_atom_batchmean": 0.008601296693086624, "val_force_mae_eV_A_batchmean": 0.011714735999703407, "val_stress_mae_eV_A3_batchmean": 0.0006066883978666922, "elapsed_seconds": 224.16195734898793}
+[32m2026-12-01 21:00:12.827[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:00:12.827[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 15 / 16[0m
+[32m2026-12-01 21:00:23.296[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0051, MAE(e): 0.0080, MAE(f): 0.0162, MAE(s): 0.1108, Time: 10.47s, lr: 0.00047500
+[0m
+[32m2026-12-01 21:00:27.311[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0029, MAE(e): 0.0091, MAE(f): 0.0116, MAE(s): 0.0968, Time: 4.01s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 16, "structures": 1500, "val_loss": 0.0028513362631201744, "val_energy_mae_eV_atom_batchmean": 0.009110531769692898, "val_force_mae_eV_A_batchmean": 0.011630591005086899, "val_stress_mae_eV_A3_batchmean": 0.0006044712341839343, "elapsed_seconds": 238.64984322397504}
+[32m2026-12-01 21:00:27.314[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:00:27.314[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 16 / 17[0m
+[32m2026-12-01 21:00:38.789[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0089, MAE(e): 0.0098, MAE(f): 0.0160, MAE(s): 0.1255, Time: 11.48s, lr: 0.00047500
+[0m
+[32m2026-12-01 21:00:42.642[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0028, MAE(e): 0.0095, MAE(f): 0.0115, MAE(s): 0.0954, Time: 3.85s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 17, "structures": 1500, "val_loss": 0.0027930685319006443, "val_energy_mae_eV_atom_batchmean": 0.009451095946133137, "val_force_mae_eV_A_batchmean": 0.011495158076286316, "val_stress_mae_eV_A3_batchmean": 0.0005955903026960709, "elapsed_seconds": 253.98015201298404}
+[32m2026-12-01 21:00:42.645[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:00:42.645[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 17 / 18[0m
+[32m2026-12-01 21:00:54.098[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0037, MAE(e): 0.0080, MAE(f): 0.0152, MAE(s): 0.0963, Time: 11.45s, lr: 0.00047500
+[0m
+[32m2026-12-01 21:00:57.867[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0027, MAE(e): 0.0090, MAE(f): 0.0115, MAE(s): 0.0941, Time: 3.77s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 18, "structures": 1500, "val_loss": 0.0027122024912387133, "val_energy_mae_eV_atom_batchmean": 0.008983452804386616, "val_force_mae_eV_A_batchmean": 0.011507120914757252, "val_stress_mae_eV_A3_batchmean": 0.0005873893361263939, "elapsed_seconds": 269.2058503579756}
+[32m2026-12-01 21:00:57.871[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:00:57.871[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 18 / 19[0m
+[32m2026-12-01 21:01:08.449[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0174, MAE(e): 0.0112, MAE(f): 0.0156, MAE(s): 0.1475, Time: 10.58s, lr: 0.00047500
+[0m
+[32m2026-12-01 21:01:12.297[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0027, MAE(e): 0.0088, MAE(f): 0.0115, MAE(s): 0.0942, Time: 3.85s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 19, "structures": 1500, "val_loss": 0.002716792281717062, "val_energy_mae_eV_atom_batchmean": 0.008782777935266495, "val_force_mae_eV_A_batchmean": 0.011471856385469437, "val_stress_mae_eV_A3_batchmean": 0.0005880511649265324, "elapsed_seconds": 283.63575726299314}
+[32m2026-12-01 21:01:12.299[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:01:12.299[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 19 / 20[0m
+[32m2026-12-01 21:01:23.828[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0041, MAE(e): 0.0080, MAE(f): 0.0154, MAE(s): 0.1029, Time: 11.53s, lr: 0.00047500
+[0m
+[32m2026-12-01 21:01:27.674[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0026, MAE(e): 0.0088, MAE(f): 0.0114, MAE(s): 0.0923, Time: 3.85s, lr: 0.00047500
+[0m
+[EPOCH] {"epoch": 20, "structures": 1500, "val_loss": 0.0025897265877574682, "val_energy_mae_eV_atom_batchmean": 0.008773704059422016, "val_force_mae_eV_A_batchmean": 0.011422199197113514, "val_stress_mae_eV_A3_batchmean": 0.0005759494913877416, "elapsed_seconds": 299.01210346998414}
+[32m2026-12-01 21:01:27.678[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:01:27.678[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 20 / 21[0m
+[32m2026-12-01 21:01:39.290[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0051, MAE(e): 0.0081, MAE(f): 0.0153, MAE(s): 0.1074, Time: 11.61s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:01:43.103[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0026, MAE(e): 0.0089, MAE(f): 0.0113, MAE(s): 0.0921, Time: 3.81s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 21, "structures": 1500, "val_loss": 0.0025747381150722504, "val_energy_mae_eV_atom_batchmean": 0.008941237814724445, "val_force_mae_eV_A_batchmean": 0.011314059607684612, "val_stress_mae_eV_A3_batchmean": 0.0005751473169356343, "elapsed_seconds": 314.44173385598697}
+[32m2026-12-01 21:01:43.107[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:01:43.107[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 21 / 22[0m
+[32m2026-12-01 21:01:53.717[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0038, MAE(e): 0.0078, MAE(f): 0.0153, MAE(s): 0.0944, Time: 10.61s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:01:57.665[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0090, MAE(f): 0.0113, MAE(s): 0.0912, Time: 3.95s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 22, "structures": 1500, "val_loss": 0.0025217325892299414, "val_energy_mae_eV_atom_batchmean": 0.008965269662439823, "val_force_mae_eV_A_batchmean": 0.01125333271920681, "val_stress_mae_eV_A3_batchmean": 0.0005689223501815481, "elapsed_seconds": 329.00351942298585}
+[32m2026-12-01 21:01:57.668[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:01:57.669[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 22 / 23[0m
+[32m2026-12-01 21:02:09.213[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0043, MAE(e): 0.0082, MAE(f): 0.0154, MAE(s): 0.1033, Time: 11.54s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:02:13.058[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0091, MAE(f): 0.0113, MAE(s): 0.0914, Time: 3.84s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 23, "structures": 1500, "val_loss": 0.0025487008970230818, "val_energy_mae_eV_atom_batchmean": 0.009079302661120892, "val_force_mae_eV_A_batchmean": 0.011252744123339653, "val_stress_mae_eV_A3_batchmean": 0.0005701818338256567, "elapsed_seconds": 344.3963592539949}
+[32m2026-12-01 21:02:13.060[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:02:13.060[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 23 / 24[0m
+[32m2026-12-01 21:02:24.725[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0040, MAE(e): 0.0083, MAE(f): 0.0151, MAE(s): 0.0966, Time: 11.66s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:02:28.588[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0086, MAE(f): 0.0112, MAE(s): 0.0908, Time: 3.86s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 24, "structures": 1500, "val_loss": 0.0024895064998418093, "val_energy_mae_eV_atom_batchmean": 0.00857937429100275, "val_force_mae_eV_A_batchmean": 0.011225138790905476, "val_stress_mae_eV_A3_batchmean": 0.0005667136965234127, "elapsed_seconds": 359.9259683309938}
+[32m2026-12-01 21:02:28.592[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:02:28.592[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 24 / 25[0m
+[32m2026-12-01 21:02:38.929[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0086, MAE(e): 0.0090, MAE(f): 0.0149, MAE(s): 0.1209, Time: 10.34s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:02:42.718[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0091, MAE(f): 0.0113, MAE(s): 0.0902, Time: 3.79s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 25, "structures": 1500, "val_loss": 0.0024694378953427076, "val_energy_mae_eV_atom_batchmean": 0.009127997793257236, "val_force_mae_eV_A_batchmean": 0.011323561891913414, "val_stress_mae_eV_A3_batchmean": 0.0005632752280501799, "elapsed_seconds": 374.05611115999636}
+[32m2026-12-01 21:02:42.721[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:02:42.721[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 25 / 26[0m
+[32m2026-12-01 21:02:54.318[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0071, MAE(e): 0.0092, MAE(f): 0.0157, MAE(s): 0.1142, Time: 11.60s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:02:58.197[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0092, MAE(f): 0.0114, MAE(s): 0.0909, Time: 3.88s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 26, "structures": 1500, "val_loss": 0.002508189994841814, "val_energy_mae_eV_atom_batchmean": 0.009168805554509163, "val_force_mae_eV_A_batchmean": 0.01135049108415842, "val_stress_mae_eV_A3_batchmean": 0.0005673537154790273, "elapsed_seconds": 389.53582939799526}
+[32m2026-12-01 21:02:58.199[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:02:58.199[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 26 / 27[0m
+[32m2026-12-01 21:03:09.696[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0048, MAE(e): 0.0086, MAE(f): 0.0159, MAE(s): 0.1012, Time: 11.50s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:03:13.580[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0091, MAE(f): 0.0114, MAE(s): 0.0907, Time: 3.88s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 27, "structures": 1500, "val_loss": 0.0025338672567158937, "val_energy_mae_eV_atom_batchmean": 0.00906631350517273, "val_force_mae_eV_A_batchmean": 0.011407779529690742, "val_stress_mae_eV_A3_batchmean": 0.0005663569730322756, "elapsed_seconds": 404.9183254399977}
+[32m2026-12-01 21:03:13.584[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:03:13.584[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 27 / 28[0m
+[32m2026-12-01 21:03:24.065[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0081, MAE(e): 0.0096, MAE(f): 0.0156, MAE(s): 0.1163, Time: 10.48s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:03:27.993[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0092, MAE(f): 0.0113, MAE(s): 0.0913, Time: 3.93s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 28, "structures": 1500, "val_loss": 0.0025325834285467863, "val_energy_mae_eV_atom_batchmean": 0.009196911007165909, "val_force_mae_eV_A_batchmean": 0.011327676475048065, "val_stress_mae_eV_A3_batchmean": 0.000569634541586419, "elapsed_seconds": 419.3317548939958}
+[32m2026-12-01 21:03:27.996[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:03:27.996[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 28 / 29[0m
+[32m2026-12-01 21:03:39.466[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0091, MAE(e): 0.0092, MAE(f): 0.0155, MAE(s): 0.1111, Time: 11.47s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:03:43.405[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0024, MAE(e): 0.0087, MAE(f): 0.0114, MAE(s): 0.0892, Time: 3.94s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 29, "structures": 1500, "val_loss": 0.0024009423796087503, "val_energy_mae_eV_atom_batchmean": 0.008712532930076122, "val_force_mae_eV_A_batchmean": 0.011394750326871872, "val_stress_mae_eV_A3_batchmean": 0.0005564985047816442, "elapsed_seconds": 434.7436000899761}
+[32m2026-12-01 21:03:43.408[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:03:43.409[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 29 / 30[0m
+[32m2026-12-01 21:03:54.828[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0043, MAE(e): 0.0084, MAE(f): 0.0158, MAE(s): 0.0973, Time: 11.42s, lr: 0.00045125
+[0m
+[32m2026-12-01 21:03:58.649[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0024, MAE(e): 0.0088, MAE(f): 0.0113, MAE(s): 0.0895, Time: 3.82s, lr: 0.00045125
+[0m
+[EPOCH] {"epoch": 30, "structures": 1500, "val_loss": 0.0024105908814817667, "val_energy_mae_eV_atom_batchmean": 0.008753604255616665, "val_force_mae_eV_A_batchmean": 0.011316793970763683, "val_stress_mae_eV_A3_batchmean": 0.0005587064608967778, "elapsed_seconds": 449.9871777119988}
+[32m2026-12-01 21:03:58.651[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:03:58.651[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 30 / 31[0m
+[32m2026-12-01 21:04:07.894[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0054, MAE(e): 0.0082, MAE(f): 0.0154, MAE(s): 0.1020, Time: 9.24s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:04:11.854[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0090, MAE(f): 0.0114, MAE(s): 0.0902, Time: 3.96s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 31, "structures": 1500, "val_loss": 0.002460670890286565, "val_energy_mae_eV_atom_batchmean": 0.009000405669212341, "val_force_mae_eV_A_batchmean": 0.011434967629611492, "val_stress_mae_eV_A3_batchmean": 0.0005631753398923175, "elapsed_seconds": 463.1929030159954}
+[32m2026-12-01 21:04:11.856[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:04:11.857[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 31 / 32[0m
+[32m2026-12-01 21:04:23.431[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0044, MAE(e): 0.0084, MAE(f): 0.0155, MAE(s): 0.0939, Time: 11.57s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:04:27.255[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0087, MAE(f): 0.0115, MAE(s): 0.0907, Time: 3.82s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 32, "structures": 1500, "val_loss": 0.0024804386775940657, "val_energy_mae_eV_atom_batchmean": 0.00868298765271902, "val_force_mae_eV_A_batchmean": 0.011456925421953201, "val_stress_mae_eV_A3_batchmean": 0.0005659310532753567, "elapsed_seconds": 478.59285904699937}
+[32m2026-12-01 21:04:27.257[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:04:27.257[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 32 / 33[0m
+[32m2026-12-01 21:04:38.876[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0040, MAE(e): 0.0078, MAE(f): 0.0155, MAE(s): 0.0928, Time: 11.62s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:04:42.713[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0091, MAE(f): 0.0114, MAE(s): 0.0906, Time: 3.84s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 33, "structures": 1500, "val_loss": 0.002498712856322527, "val_energy_mae_eV_atom_batchmean": 0.009081435389816761, "val_force_mae_eV_A_batchmean": 0.011442171409726143, "val_stress_mae_eV_A3_batchmean": 0.0005651748236556367, "elapsed_seconds": 494.0509325079911}
+[32m2026-12-01 21:04:42.714[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:04:42.715[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 33 / 34[0m
+[32m2026-12-01 21:04:53.002[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0048, MAE(e): 0.0092, MAE(f): 0.0150, MAE(s): 0.0997, Time: 10.29s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:04:55.878[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0091, MAE(f): 0.0114, MAE(s): 0.0903, Time: 2.88s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 34, "structures": 1500, "val_loss": 0.002476975554600358, "val_energy_mae_eV_atom_batchmean": 0.009128077886998653, "val_force_mae_eV_A_batchmean": 0.01143162976950407, "val_stress_mae_eV_A3_batchmean": 0.0005638226132951512, "elapsed_seconds": 507.2161304249894}
+[32m2026-12-01 21:04:55.882[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:04:55.882[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 34 / 35[0m
+[32m2026-12-01 21:05:07.365[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0043, MAE(e): 0.0089, MAE(f): 0.0159, MAE(s): 0.0981, Time: 11.48s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:05:11.206[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0024, MAE(e): 0.0086, MAE(f): 0.0115, MAE(s): 0.0887, Time: 3.84s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 35, "structures": 1500, "val_loss": 0.0023874305188655853, "val_energy_mae_eV_atom_batchmean": 0.008620185777544975, "val_force_mae_eV_A_batchmean": 0.011455843225121498, "val_stress_mae_eV_A3_batchmean": 0.0005538892754289898, "elapsed_seconds": 522.5443320419872}
+[32m2026-12-01 21:05:11.209[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:05:11.209[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 35 / 36[0m
+[32m2026-12-01 21:05:22.737[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0056, MAE(e): 0.0080, MAE(f): 0.0155, MAE(s): 0.0992, Time: 11.53s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:05:26.631[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0024, MAE(e): 0.0088, MAE(f): 0.0116, MAE(s): 0.0887, Time: 3.89s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 36, "structures": 1500, "val_loss": 0.002433446003124118, "val_energy_mae_eV_atom_batchmean": 0.008834438398480415, "val_force_mae_eV_A_batchmean": 0.011596322059631348, "val_stress_mae_eV_A3_batchmean": 0.0005535356676299275, "elapsed_seconds": 537.9693503219751}
+[32m2026-12-01 21:05:26.634[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:05:26.634[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 36 / 37[0m
+[32m2026-12-01 21:05:38.188[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0053, MAE(e): 0.0084, MAE(f): 0.0159, MAE(s): 0.0980, Time: 11.55s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:05:40.985[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0089, MAE(f): 0.0116, MAE(s): 0.0891, Time: 2.80s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 37, "structures": 1500, "val_loss": 0.002460145391523838, "val_energy_mae_eV_atom_batchmean": 0.008923608809709549, "val_force_mae_eV_A_batchmean": 0.01161565538495779, "val_stress_mae_eV_A3_batchmean": 0.0005562722683347166, "elapsed_seconds": 552.3230885189842}
+[32m2026-12-01 21:05:40.987[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:05:40.987[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 37 / 38[0m
+[32m2026-12-01 21:05:52.507[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0048, MAE(e): 0.0075, MAE(f): 0.0155, MAE(s): 0.0938, Time: 11.52s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:05:56.464[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0090, MAE(f): 0.0117, MAE(s): 0.0893, Time: 3.96s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 38, "structures": 1500, "val_loss": 0.0024762130342423916, "val_energy_mae_eV_atom_batchmean": 0.008999432437121868, "val_force_mae_eV_A_batchmean": 0.011656311340630054, "val_stress_mae_eV_A3_batchmean": 0.0005576612159599653, "elapsed_seconds": 567.8029879259993}
+[32m2026-12-01 21:05:56.467[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:05:56.467[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 38 / 39[0m
+[32m2026-12-01 21:06:07.953[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0040, MAE(e): 0.0088, MAE(f): 0.0160, MAE(s): 0.0936, Time: 11.49s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:06:11.806[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0024, MAE(e): 0.0086, MAE(f): 0.0118, MAE(s): 0.0890, Time: 3.85s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 39, "structures": 1500, "val_loss": 0.002426378894597292, "val_energy_mae_eV_atom_batchmean": 0.008619987405836582, "val_force_mae_eV_A_batchmean": 0.011754545383155346, "val_stress_mae_eV_A3_batchmean": 0.000555435356241118, "elapsed_seconds": 583.1442452339979}
+[32m2026-12-01 21:06:11.808[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m237[0m - [1mNumber of trainable parameters: 75,593[0m
+[32m2026-12-01 21:06:11.808[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_model[0m:[36m241[0m - [1mEpoch: 39 / 40[0m
+[32m2026-12-01 21:06:23.522[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mtrain: Loss: 0.0036, MAE(e): 0.0078, MAE(f): 0.0156, MAE(s): 0.0915, Time: 11.71s, lr: 0.00042869
+[0m
+[32m2026-12-01 21:06:26.389[0m | [1mINFO    [0m | [36mmattersim.forcefield.potential[0m:[36mtrain_one_epoch[0m:[36m618[0m - [1mval: Loss: 0.0025, MAE(e): 0.0086, MAE(f): 0.0118, MAE(s): 0.0889, Time: 2.87s, lr: 0.00042869
+[0m
+[EPOCH] {"epoch": 40, "structures": 1500, "val_loss": 0.002450039377436042, "val_energy_mae_eV_atom_batchmean": 0.00856858491897583, "val_force_mae_eV_A_batchmean": 0.011778750456869602, "val_stress_mae_eV_A3_batchmean": 0.0005549790701121861, "elapsed_seconds": 597.7278583109728}
+/home/slave/dev/pes/APUF-Lite-v0.7.2/benchmarks/compare_mattersim_scratch.py:153: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  e_sum += float(((out["total_energy"].double() - batch.energy.double()).abs()/natoms).sum())
+[TEST] split=test frames=751 constant_predictor_E_MAE=0.1102 eV/atom
+model | parameters | train_wall_s | E_MAE_eV_atom | F_MAE_eV_A | S_MAE_eV_A3 | E/const
+M3Gnet-scratch | 75,593 | 597.7 | 0.0108 | 0.0156 | 0.00062 | 0.098
+constant | - | - | 0.1102 | - | - | 1.000
+[OUT] /home/slave/dev/pes/APUF-Lite-v0.7.2/results/three_model_common_v072/mattersim.json

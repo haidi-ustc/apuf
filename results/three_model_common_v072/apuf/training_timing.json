@@ -1,0 +1,79 @@
+{
+  "started": "2026-12-01 20:47:55",
+  "finished": "2026-12-01 20:56:18",
+  "device": "cuda",
+  "torch_version": "2.9.1+cu128",
+  "cuda_build": "12.8",
+  "gpu_name": "NVIDIA GeForce RTX 4090 D",
+  "train_frames": 6007,
+  "valid_frames": 751,
+  "test_frames": 751,
+  "best_epoch": 22,
+  "best_validation_score": 0.07280967431142926,
+  "training_wall_seconds": 449.7224068409996,
+  "total_wall_seconds": 503.11858817900065,
+  "mean_epoch_seconds": 14.046570529254495,
+  "tensor_cache_seconds": 44.98387336000451,
+  "split_seconds": 0.0,
+  "data_load_seconds": 5.443332313006977,
+  "test_metrics": {
+    "energy_mae_eV_atom": 0.006790725514292717,
+    "force_mae_eV_A": 0.020318925380706787,
+    "stress_mae_eV_A3": 0.0007569455774500966,
+    "stress_mae_GPa": 0.12127605074085004
+  },
+  "checkpoint": "/home/slave/dev/pes/APUF-Lite-v0.7.2/results/three_model_common_v072/apuf/apuf.pt",
+  "seed": 42,
+  "shuffle": true,
+  "effective_batch_size": 8,
+  "stress_per_batch": 8,
+  "neighbor_backend": "sparse",
+  "neighbor_skin_A": 0.5,
+  "neighbor_skin": 0.5,
+  "neighbor_builder": "ase",
+  "neighbor_stats_per_split": {
+    "train": {
+      "frames": 6007,
+      "atoms": 138544,
+      "edges": 5973336,
+      "builder_ase": 6007,
+      "builder_numpy": 0,
+      "skin_escalated": 0
+    },
+    "valid": {
+      "frames": 751,
+      "atoms": 12016,
+      "edges": 591738,
+      "builder_ase": 751,
+      "builder_numpy": 0,
+      "skin_escalated": 0
+    },
+    "test": {
+      "frames": 751,
+      "atoms": 11640,
+      "edges": 572360,
+      "builder_ase": 751,
+      "builder_numpy": 0,
+      "skin_escalated": 0
+    }
+  },
+  "lambda_energy": 1.0,
+  "lambda_force": 1.0,
+  "lambda_stress": 0.1,
+  "stress_loss_unit": "GPa",
+  "tf32": "off",
+  "grad_clip": 1.0,
+  "stress_loss_equivalent_eV_A3_weight": 2566.969924238107,
+  "mean_directed_degree": 42.63899409022807,
+  "radial_species": true,
+  "angular_quadrupole": true,
+  "angular_species_rank": 4,
+  "elemental_reference_energies_eV": {
+    "3": -1.7416406869888306
+  },
+  "max_steps_per_epoch": 1500,
+  "radial_scalars": true,
+  "parameters": 80601,
+  "code_version": "0.7.2",
+  "optimizer_updates_per_epoch": 188
+}

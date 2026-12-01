@@ -6,6 +6,7 @@ mkdir -p results
 PY_STATUS="NOT_RUN"
 PY_TEST_COUNT="0"
 TRAIN_CLI_STATUS="NOT_RUN"
+COMPARE_CLI_STATUS="NOT_RUN"
 LEAN_STATUS="NOT_AVAILABLE"
 START="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
@@ -24,6 +25,11 @@ else
 fi
 if [ -x "$PYTHON" ]; then
   if "$PYTHON" train_apuf.py --help > results/train_cli_help.log 2>&1; then TRAIN_CLI_STATUS="PASS"; else TRAIN_CLI_STATUS="FAIL"; fi
+  if "$PYTHON" benchmarks/compare_three_models.py --help > results/compare_three_models_help.log 2>&1; then
+    COMPARE_CLI_STATUS="PASS"
+  else
+    COMPARE_CLI_STATUS="FAIL"
+  fi
 fi
 
 DATA_SPLIT_STATUS="NOT_RUN"
@@ -165,19 +171,25 @@ if grep -R -nE '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' proof/APUF proo
 fi
 
 END="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-cat > results/feedback-v0.7.0.json <<EOF
+cat > results/feedback-v0.7.2.json <<EOF
 {
   "project": "APUF-Lite",
-  "version": "v0.7.0",
+  "version": "v0.7.2",
   "hypothesis": "APUF-Invariant: species-conditioned radial shells + first/second-order angular Gram invariants + sparse periodic edges",
   "started_utc": "$START",
   "finished_utc": "$END",
   "python_property_tests": "$PY_STATUS",
   "python_test_count": $PY_TEST_COUNT,
   "training_cli": "$TRAIN_CLI_STATUS",
+  "three_model_compare_cli": "$COMPARE_CLI_STATUS",
+  "three_model_training": "NOT_RUN_BY_ONEKEY",
   "training_progress": "one_record_per_epoch",
   "training_timing": "epoch_jsonl_csv_summary",
-  "stress_training_cadence_default": "one_per_optimizer_batch",
+  "stress_training_cadence_default": "all_labelled_structures_per_batch",
+  "stress_per_batch_default": "batch_size",
+  "stress_loss_unit_option": "eV_A3|GPa",
+  "common_comparison_loss": {"energy": 1.0, "force": 1.0, "stress": 0.1, "stress_unit": "GPa"},
+  "three_model_comparison": "APUF+MatterSim-M3GNet+CHGNet_from_scratch",
   "max_steps_per_epoch_default": 1500,
   "effective_batch_size_default": 32,
   "epoch_only_console_output": true,
@@ -197,12 +209,12 @@ cat > results/feedback-v0.7.0.json <<EOF
   "lean_source_typecheck": "$LEAN_STATUS",
   "lean_cache_status": "$LEAN_CACHE_STATUS",
   "lean_no_sorry_scan": "$LEAN_HYGIENE_STATUS",
-  "interpretation": "v0.7.0 adds species-conditioned radial shells, traceless quadrupole Gram features and sparse periodic edges. Dense/sparse parity is tested; GPU speed and DFT accuracy still require local experiments. MatterSim remains an optional separate environment."
+  "interpretation": "v0.7.2 harmonizes stress-loss units for APUF and adds a common-loss three-framework APUF/MatterSim/CHGNet comparison runner. OneKey checks the runner CLI; full model training must be launched with each framework's Python environment. GPU speed and DFT accuracy still require local experiments."
 }
 EOF
 
-cat > results/feedback-v0.7.0.md <<EOF
-# APUF-Lite v0.7.0 test feedback
+cat > results/feedback-v0.7.2.md <<EOF
+# APUF-Lite v0.7.2 test feedback
 
 - Started (UTC): $START
 - Finished (UTC): $END
@@ -214,7 +226,9 @@ cat > results/feedback-v0.7.0.md <<EOF
 - Radial representation: element-conditioned K x R Gaussian-shell features
 - Angular representation: first-moment Gram + traceless second-moment Gram
 - Neighbor execution: sparse ASE edge list (cutoff + skin); dense reference remains available
-- Stress supervision: one labelled structure per optimizer batch by default
+- Default stress supervision: every labelled structure in each optimizer batch
+- Default common loss: E=1, F=1, S=0.1 with stress residual in GPa
+- APUF supports `--stress-loss-unit eV_A3|GPa`; reported metrics stay in eV/A^3 and GPa
 - Scheduler: ReduceLROnPlateau on normalized validation score
 - Training timing: JSONL / CSV / summary.json
 - Default speed profile: max 1500 structures per epoch
@@ -256,12 +270,16 @@ cat > results/feedback-v0.7.0.md <<EOF
 - Gradient accumulation reduces optimizer updates but still computes each structure's forward/force gradient sequentially; it is not vectorized GPU batching.
 - Training tensors and labels are cached once on the selected device to reduce repeated ASE-to-Torch conversion.
 - Validation errors are accumulated on device and synchronized once per split to avoid per-structure GPU synchronization.
-- Stress supervision uses one labelled structure per optimizer batch by default; compare against denser stress supervision before production training.
+- v0.7.2 common comparison profile uses MSE weights E=1, F=1, S=0.1 with stress in GPa for all three frameworks.
+- APUF converts stress residuals to GPa only inside the loss; metrics remain in eV/A^3 and GPa.
+- The common three-model runner uses all labelled stress samples per batch and train-only energy references.
+- This comparison controls data, sampling budget and loss units, but optimizers, schedulers and model internals remain framework-native.
 
 ## Logs
 
 - results/python_test.log
 - results/train_cli_help.log
+- results/compare_three_models_help.log
 - results/data_split_smoke.log
 - results/li_auto_split/dataset_manifest.json
 - results/lean_build.log
@@ -273,7 +291,8 @@ cat > results/feedback-v0.7.0.md <<EOF
 - results/apuf_invariant_benchmark_stderr.log
 - results/sparse_dense_benchmark.log
 - results/gpu_diagnostics.log
-- results/comparison.json (created when MatterSim checkpoint is supplied)
+- results/compare_three_models_help.log
+- results/three_model_comparison.json (created by the three-model runner)
 
 ## Next actions
 
@@ -283,7 +302,7 @@ cat > results/feedback-v0.7.0.md <<EOF
 4. Compare dense and sparse backends on identical structures and GPU; record graph-build time separately.
 5. Ablate radial_species and angular_quadrupole independently to identify which feature improves each observable.
 6. Benchmark actual CUDA utilization, peak allocated/reserved memory, and structures/second on the RTX 4090 D.
-7. Compare APUF and MatterSim on the same held-out DFT structures and identical E/F/stress metrics.
+7. Run benchmarks/compare_three_models.py with separate Python interpreters for APUF, MatterSim and CHGNet; inspect three_model_comparison.json.
 EOF
 
 python3 - <<'PY'
@@ -291,10 +310,10 @@ from pathlib import Path
 import zipfile
 
 root = Path(".")
-out = root / "results" / "APUF-Lite-v0.7.0-feedback.zip"
+out = root / "results" / "APUF-Lite-v0.7.2-feedback.zip"
 include = [
-    "results/feedback-v0.7.0.md",
-    "results/feedback-v0.7.0.json",
+    "results/feedback-v0.7.2.md",
+    "results/feedback-v0.7.2.json",
     "results/python_test.log",
     "results/benchmark_cli_help.log",
     "results/compare_mattersim_help.log",
@@ -302,6 +321,7 @@ include = [
     "results/environment_limits.log",
     "results/python_compile.log",
     "results/train_cli_help.log",
+    "results/compare_three_models_help.log",
     "results/data_split_smoke.log",
     "results/li_auto_split/dataset_manifest.json",
     "results/lean_build.log",
@@ -316,11 +336,19 @@ include = [
     "results/training_timing.json",
     "README.md",
     "docs/GEOMETRY_AND_SPARSE_V070.md",
+    "docs/THREE_MODEL_FAIR_COMPARISON_V072.md",
     "src/apuf_invariant.py",
     "src/neighbors.py",
     "train_apuf.py",
     "tools/compare_mattersim.py",
+    "tools/diagnose_v071.py",
     "benchmarks/benchmark_apuf_invariant.py",
+    "benchmarks/compare_three_models.py",
+    "benchmarks/compare_mattersim_scratch.py",
+    "benchmarks/compare_chgnet_scratch.py",
+    "scripts/setup_chgnet_env.sh",
+    "tests/test_stress_loss_units.py",
+    "tests/test_three_model_protocol.py",
     "tests/test_apuf_invariant.py",
     "tests/test_sparse_geometry_v070.py",
     "tests/test_neighbor_builder.py",
@@ -346,7 +374,7 @@ if missing:
 PY
 
 echo
-echo "Results in results/ ; feedback zip: results/APUF-Lite-v0.7.0-feedback.zip"
+echo "Results in results/ ; feedback zip: results/APUF-Lite-v0.7.2-feedback.zip"
 echo "PY=$PY_STATUS TRAIN_CLI=$TRAIN_CLI_STATUS LEAN=$LEAN_STATUS DATA_SPLIT=$DATA_SPLIT_STATUS"
-echo "APUF_BENCH=$APUF_BENCH_STATUS SPARSE_DENSE_BENCH=$SPARSE_BENCH_STATUS"
+echo "APUF_BENCH=$APUF_BENCH_STATUS SPARSE_DENSE_BENCH=$SPARSE_BENCH_STATUS COMPARE_CLI=$COMPARE_CLI_STATUS"
 exit 0

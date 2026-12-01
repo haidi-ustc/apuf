@@ -76,8 +76,7 @@ E2 is the decisive one: on only 256 frames the training energy RMSE stalls at **
 and never reaches the 0.05 target, so the old model could not represent the data even without
 generalisation pressure. E1 shows loss weighting is not the bottleneck, E4 shows the sequential
 holdout is not out of distribution. That evidence is what justified `--radial-scalars`
-(validation energy 0.1067 → 0.0282 eV/atom at identical budget; test 0.11563 → 0.02374,
-`docs/CAPACITY_V066.md`).
+(0.1067 → 0.0282 eV/atom at identical budget, `docs/CAPACITY_V066.md`).
 
 ## 5. Three-way comparison, all trained from scratch
 
@@ -85,13 +84,13 @@ Same split, seed 42, batch 8; "structures" is the number of frames presented to 
 
 | model | params | structures | E (eV/atom) | F (eV/Å) | S (eV/Å³) | wall |
 |---|---|---|---|---|---|---|
-| MatterSim M3Gnet | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000777 | 195 s |
+| MatterSim M3Gnet | 75,593 | 10,000 | 0.01160 | 0.02560 | 0.000780 | 195 s |
 | MatterSim M3Gnet | 75,593 | 60,000 | 0.00592 | 0.01648 | 0.000452 | 1,055 s |
-| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.02374 | 0.03334 | 0.00748 | 260 s |
-| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | 1,425 s |
+| APUF-Lite v0.6.8 | 75,661 | 10,000 | 0.0282 (valid) | 0.0306 | 0.0069 | ~540 s |
+| APUF-Lite v0.6.8 | 75,661 | 60,000 | 0.01046 | 0.01707 | 0.003645 | ~1,400 s |
 | CHGNet (dim 40, 2 conv) | 72,733 | 10,000 | 0.17085 | 0.09682 | 0.001187 | 545 s |
 | CHGNet (dim 40, 2 conv) | 72,733 | 60,000 | 0.08210 | 0.04788 | 0.000893 | 3,152 s |
-| APUF v0.6.5, no radial scalars | 75,405 | 10,000 | 0.11563 | 0.05491 | 0.02161 | 249 s |
+| APUF v0.6.5, no radial scalars | 75,405 | 10,000 | 0.1067 (valid) | 0.0527 | 0.0209 | ~540 s |
 | constant predictor | — | — | 0.2299 | — | — | — |
 
 Reading: at equal parameters and equal data, MatterSim's M3GNet is the strongest of the three —

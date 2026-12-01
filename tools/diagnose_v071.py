@@ -20,10 +20,10 @@ Rules this tool follows (s10 rev-2 gate):
     driver passes --split test. profile-cache and graph-parity touch all
     three splits' geometry because the cache-time gate covers all three; they
     never evaluate a model or read labels into a decision.
-  * A skin of 1e-3 A is a margin, not a proof. --fixture straddle provides a
+  * TF32 defaults to off, matching the v0.7.2 trainer. A skin of 1e-3 A is a margin, not a proof. --fixture straddle provides a
     pair whose float64 distance is outside the cutoff while its float32
     recomputation is inside, and both parity checks run on it.
-  * TF32 mirrors the trainer (on for CUDA) unless --tf32 says otherwise; the
+  * TF32 mirrors the trainer (off by default in v0.7.2) unless --tf32 says otherwise; the
     output records the setting and a probe of whether matmuls were rounded.
 """
 from __future__ import annotations
@@ -62,9 +62,9 @@ def _device(name):
 
 
 def _configure_tf32(device, mode):
-    """Mirror train_apuf.py (TF32 on for CUDA) unless overridden; return a record."""
+    """Mirror train_apuf.py (TF32 off by default in v0.7.2) unless overridden."""
     torch=_torch()
-    enabled=(device.type=="cuda") if mode=="trainer" else (mode=="on")
+    enabled=False if mode=="trainer" else (mode=="on")
     torch.backends.cuda.matmul.allow_tf32=enabled
     torch.backends.cudnn.allow_tf32=enabled
     probe=None
@@ -396,7 +396,9 @@ def cmd_grad_parity(args):
     lam_e=defaults.lambda_energy if args.lambda_energy is None else args.lambda_energy
     lam_f=defaults.lambda_force if args.lambda_force is None else args.lambda_force
     lam_s=defaults.lambda_stress if args.lambda_stress is None else args.lambda_stress
-    spb=defaults.stress_per_batch if args.stress_per_batch is None else args.stress_per_batch
+    spb=(defaults.batch_size if defaults.stress_per_batch is None else defaults.stress_per_batch) \
+        if args.stress_per_batch is None else args.stress_per_batch
+    stress_unit=defaults.stress_loss_unit if args.stress_loss_unit is None else args.stress_loss_unit
     configs=_configs(args)
     params=[(n,p) for n,p in model.named_parameters() if p.requires_grad]
     grads=[]; losses=[]; edges=[]
@@ -409,8 +411,9 @@ def cmd_grad_parity(args):
         stress_selected=[k for k,item in enumerate(cache) if item["stress"] is not None][:spb]
         total=0.0
         for k,item in enumerate(cache):
-            loss,_le,_lf,_ls=training_sample_loss(model,item,k in stress_selected,len(cache),
-                                                  len(stress_selected),lam_e,lam_f,lam_s)
+            loss,_le,_lf,_ls=training_sample_loss(
+                model,item,k in stress_selected,len(cache),len(stress_selected),
+                lam_e,lam_f,lam_s,stress_unit)
             loss.backward()
             total+=float(loss.detach().item())
         _sync(device)
@@ -418,8 +421,9 @@ def cmd_grad_parity(args):
                       for n,p in params})
         losses.append(total)
     report={"command":"grad-parity","device":str(device),**tf32,"model":source,"group":name,
-            "frames":len(atoms_list),"configs":configs,"edges":edges,"losses":losses,
-            "lambda_energy":lam_e,"lambda_force":lam_f,"lambda_stress":lam_s,"stress_per_batch":spb,
+             "frames":len(atoms_list),"configs":configs,"edges":edges,"losses":losses,
+            "lambda_energy":lam_e,"lambda_force":lam_f,"lambda_stress":lam_s,
+            "stress_per_batch":spb,"stress_loss_unit":stress_unit,
             "rtol":GRAD_RTOL,"atol":GRAD_ATOL,"fixture":fixture_info,"comparisons":[]}
     code=0
     for k in range(1,len(configs)):
@@ -455,7 +459,7 @@ def build_parser():
     def common(p):
         p.add_argument("--device",choices=["auto","cpu","cuda"],default="auto")
         p.add_argument("--tf32",choices=["trainer","on","off"],default="trainer",
-                       help="trainer = mirror train_apuf.py (TF32 on for CUDA)")
+                       help="trainer = mirror train_apuf.py (TF32 off by default in v0.7.2)")
         p.add_argument("--json-out",default=None)
 
     p=sub.add_parser("profile-cache"); common(p)
@@ -491,6 +495,7 @@ def build_parser():
             p.add_argument("--lambda-energy",type=float,default=None)
             p.add_argument("--lambda-force",type=float,default=None)
             p.add_argument("--lambda-stress",type=float,default=None)
+            p.add_argument("--stress-loss-unit",choices=["eV_A3","GPa"],default=None)
             p.add_argument("--stress-per-batch",type=int,default=None)
     return ap
 
