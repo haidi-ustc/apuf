@@ -202,6 +202,80 @@ def allocate(units, frames, weights, seed):
     return assigned
 
 
+def energy_label(frame):
+    key = first_key(frame.header, ("energy", "total_energy", "REF_energy", "energy_per_atom", "free_energy"))
+    if key is None:
+        raise ValueError("missing energy required for E/atom statistics")
+    value = float(frame.header[key])
+    if not math.isfinite(value):
+        raise ValueError(f"nonfinite {key}")
+    return key, value, value if key == "energy_per_atom" else value / frame.n
+
+
+def quotas(n, weights):
+    total = sum(weights.values())
+    return {s: math.floor(n * w / total + .5) for s, w in weights.items() if s != "train"}
+
+
+def stratified_allocate(units, frames, weights, seed):
+    """Fill held-out quotas with whole units in frame-weighted energy-rank strata."""
+    n = sum(map(len, units))
+    targets = quotas(n, weights)
+    rng = random.Random(seed)
+    ordered = []
+    for unit in units:
+        densities = [environment_features(frames[i], False)[1] for i in unit]
+        known = [d for d in densities if d is not None]
+        ordered.append((np.mean([energy_label(frames[i])[2] for i in unit]),
+                        np.mean(known) if known else math.inf, rng.random(), unit))
+    ordered.sort()
+    # The midpoint of a unit in the ordered frame population determines its quintile.
+    # Oversized groups contribute to the desired distribution even when forced to train.
+    before = 0
+    mass = Counter()
+    pool = {}
+    class_mass = Counter()
+    for _, _, _, unit in ordered:
+        size = len(unit)
+        stratum = min(4, (5 * (2*before + size)) // (2*n))
+        before += size
+        mass[stratum] += size
+        category = (tuple(sorted({frames[i].formula for i in unit})), size.bit_length()-1)
+        class_mass[category] += size
+        pool[unit[0]] = (unit, stratum, category, rng.random())
+    assigned = {s: [] for s in weights}
+    used = {s: Counter() for s in targets}
+    used_class = {s: Counter() for s in targets}
+    stalled = set()
+    while True:
+        pending = [s for s, target in targets.items() if len(assigned[s]) < target and s not in stalled]
+        if not pending:
+            break
+        role = min(pending, key=lambda s: len(assigned[s]) / targets[s])
+        target = targets[role]
+        remaining = target - len(assigned[role])
+        limit = min(remaining, target // 5)
+        deficit = {k: target * count/n - used[role][k] for k, count in mass.items()}
+        candidates = (entry for entry in pool.values() if len(entry[0]) <= limit)
+        # Largest fitting unit within its energy budget first. If the remaining
+        # strata cannot meet that budget, still honour the hard role quota.
+        def priority(item):
+            unit, k, category, tie = item
+            class_deficit = target * class_mass[category]/n - used_class[role][category]
+            return (len(unit) <= deficit[k], len(unit), deficit[k], class_deficit, tie)
+        choice = max(candidates, key=priority, default=None)
+        if choice is None:
+            stalled.add(role)
+            continue
+        unit, k, category, _ = choice
+        del pool[unit[0]]
+        assigned[role].extend(unit)
+        used[role][k] += len(unit)
+        used_class[role][category] += len(unit)
+    assigned["train"] = [i for unit, _, _, _ in pool.values() for i in unit]
+    return assigned
+
+
 def candidate_formulas(card, requested, target):
     entries = required(card, "compositions")
     counts = {}
@@ -253,10 +327,16 @@ def composition_holdout(units, frames, weights, groups, seed, choices, minimum_t
                 remaining.append(unit)
             else:
                 test.extend(unit)
-        assignment = allocate(remaining, frames, {s: weights[s] for s in SPLITS[:2]}, seed)
+        train_valid = {s: weights[s] for s in SPLITS[:2]}
+        reasons = []
+        # Holdout membership is fixed before stratifying the remaining frames.
+        if any(len(u)*5 > len(test) for u in units if not held.isdisjoint(u)):
+            reasons.append("test_group_share")
+        assignment = stratified_allocate(remaining, frames, train_valid, seed)
+        if len(assignment["valid"]) != quotas(len(frames) - len(test), train_valid)["valid"]:
+            reasons.append("valid_frame_quota")
         assignment["test"] = test
         sizes = {s: len(v) for s, v in assignment.items()}
-        reasons = []
         collateral = len(test) - len(held)
         if sizes["train"] < minimum_train:
             reasons.append("training_floor")
@@ -388,7 +468,8 @@ def cross_size_evidence(owner, triples, names):
                 cross_size_affected_frames={s: len(v) for s, v in touched.items()})
 
 
-def audit_assignment(assignment, regime, groups, duplicates, held=(), merged=None, minimum_train=None):
+def audit_assignment(assignment, regime, groups, duplicates, held=(), merged=None, minimum_train=None,
+                     targets=None, defer_guards=False):
     """Independently check the partition, duplicate links, holdout and temporal order."""
     n = len(groups)
     owner = [None] * n
@@ -448,13 +529,15 @@ def audit_assignment(assignment, regime, groups, duplicates, held=(), merged=Non
                   composition_test_closure_mismatch=len(extra),
                   crossing_multi_base_families=merged_cross, **cross)
     if minimum_train is not None:
-        report["selection_guards"] = selection_guards(assignment, groups, minimum_train, environment)
+        report["selection_guards"] = selection_guards(assignment, groups, minimum_train, regime, duplicates, targets)
     if (near_cross or exact_cross or cross["cross_size_pairs_crossing"] or backward or outside
             or impure or orphan or extra or merged_cross or (overlap and regime != "chronological")):
         raise ValueError(f"leakage: {json.dumps(report, sort_keys=True)}")
-    if minimum_train is not None and report["selection_guards"]["violations"]:
+    populated = all(assignment[s] for s in SPLITS)
+    if (minimum_train is not None and report["selection_guards"]["violations"]
+            and not (defer_guards and populated)):
         raise ValueError(f"selection guards: {json.dumps(report, sort_keys=True)}")
-    if not all(assignment[s] for s in SPLITS):
+    if not populated:
         raise ValueError("split requires nonempty train, valid and test")
     return report
 
@@ -466,13 +549,7 @@ def train_statistics(frames, train):
     keys = Counter()
     for i in train:
         frame = frames[i]
-        key = first_key(frame.header, ("energy", "total_energy", "REF_energy", "energy_per_atom"))
-        if not key:
-            raise ValueError(f"missing training energy at frame {i}")
-        value = float(frame.header[key])
-        per_atom = value if key == "energy_per_atom" else value / frame.n
-        if not math.isfinite(per_atom):
-            raise ValueError(f"nonfinite training energy at frame {i}")
+        key, value, per_atom = energy_label(frame)
         keys[key] += 1
         counts.append(frame.counts)
         total_energies.append(value * frame.n if key == "energy_per_atom" else value)
@@ -511,6 +588,60 @@ def train_statistics(frames, train):
                                components=["xx", "yy", "zz", "yz", "xz", "xy"], frame_count=len(stress_samples)))
 
 
+def distribution(values, units):
+    values = np.asarray(values, dtype=float)
+    if not values.size:
+        return dict(count=0, units=units, mean=None, std=None, quantiles=None)
+    constant = values.min() == values.max()
+    return dict(count=values.size, units=units,
+                mean=float(values[0] if constant else values.mean()),
+                std=0. if constant else float(values.std()),
+                quantiles=np.percentile(values, [5, 25, 50, 75, 95]).tolist())
+
+
+def split_statistics(frames):
+    density, forces = [], []
+    for frame in frames:
+        d = environment_features(frame, False)[1]
+        if d is not None:
+            density.append(d)
+        if frame.forces is not None:
+            if frame.forces.shape != (frame.n, 3) or not np.isfinite(frame.forces).all():
+                raise ValueError("expected three finite force components per labelled atom")
+            forces.append(np.abs(frame.forces).ravel())
+    return dict(frames=len(frames), atom_count_histogram=dict(Counter(f.n for f in frames)),
+                energy_per_atom=distribution([energy_label(f)[2] for f in frames], "eV/atom"),
+                number_density=distribution(density, "atoms/A^3"),
+                abs_force_component=distribution(np.concatenate(forces) if forces else [], "eV/A"))
+
+
+def representativeness(parts, mode):
+    stats = {s: split_statistics(part) for s, part in parts.items()}
+    train = stats["train"]["energy_per_atom"]
+    comparisons = {}
+    for s in SPLITS[1:]:
+        data = stats[s]["energy_per_atom"]
+        delta = data["mean"] - train["mean"]
+        ratio = data["std"] / train["std"] if train["std"] > 0 else None
+        reasons = []
+        if abs(delta) > .1:
+            reasons.append("mean_difference")
+        if (ratio is None and data["std"] > 0) or (ratio is not None and not .5 <= ratio <= 2.):
+            reasons.append("std_ratio")
+        comparisons[s] = dict(mean_difference_eV_atom=delta, std_ratio=ratio, violations=reasons)
+        if ratio is None:
+            comparisons[s]["std_ratio_reason"] = "zero train spread; passes only for zero held-out spread"
+    return dict(splits=stats, mode=mode, comparisons=comparisons, percentiles=[5, 25, 50, 75, 95],
+                max_abs_mean_difference_eV_atom=.1, std_ratio_range=[.5, 2.])
+
+
+def report_only(directory):
+    parts = {s: read_frames((directory / (s + ".extxyz")).read_bytes()) for s in SPLITS}
+    if not all(parts.values()):
+        raise ValueError("report requires nonempty train, valid and test")
+    print(json.dumps(representativeness(parts, "report_only"), sort_keys=True, allow_nan=False))
+
+
 def horizon_distribution(assignment, groups):
     test, train = set(assignment["test"]), set(assignment["train"])
     horizons = []
@@ -526,13 +657,28 @@ def horizon_distribution(assignment, groups):
                 min=min(horizons), q1=q1, median=median, q3=q3, max=max(horizons))
 
 
-def selection_guards(assignment, groups, minimum_train, environment):
+def selection_guards(assignment, groups, minimum_train, regime, duplicates, targets):
     sizes = {s: len(v) for s, v in assignment.items()}
     evidence = dict(minimum_train_frames=minimum_train, sizes=sizes, count_units="frames")
     reasons = []
     if sizes["train"] < minimum_train:
         reasons.append("training_floor")
-    if environment:
+    if targets is not None:
+        evidence["heldout_frame_quotas"] = targets
+        reasons.extend(s + "_frame_quota" for s, target in targets.items() if sizes[s] != target or not target)
+    if regime != "environment_ood":
+        unit_ids = groups
+        if regime != "chronological":
+            unit_ids = {i: u[0] for u in whole_units(groups, duplicates) for i in u}
+        evidence["maximum_heldout_group_share"] = .2
+        evidence["largest_group_share"] = {}
+        for role in SPLITS[1:]:
+            counts = Counter(unit_ids[i] for i in assignment[role])
+            largest = max(counts.values(), default=0)
+            evidence["largest_group_share"][role] = largest / sizes[role] if sizes[role] else None
+            if largest * 5 > sizes[role]:
+                reasons.append(role + "_group_share")
+    else:
         test_counts = Counter(groups[i] for i in assignment["test"])
         largest = max(test_counts.values(), default=0)
         share = largest / sizes["test"] if sizes["test"] else 0
@@ -573,7 +719,7 @@ def publish(out, artifacts):
 
 
 def build(dataset, card_path, regime, out, ratios, seed, field, candidates=None,
-          upper="density", low_density=True, audit_path=None):
+          upper="density", low_density=True, audit_path=None, allow_unrepresentative=False):
     data = dataset.read_bytes()
     card_data = card_path.read_bytes()
     card = json.loads(card_data)
@@ -599,8 +745,10 @@ def build(dataset, card_path, regime, out, ratios, seed, field, candidates=None,
     else:
         units = whole_units(groups, dup)
         if regime == "grouped":
-            assignment = allocate(units, frames, weights, seed)
-            policy = dict(strata=["full formula set", "floor(log2(unit frame count))"])
+            assignment = None if audit_path else stratified_allocate(units, frames, weights, seed)
+            policy = dict(strata=["frame-weighted quintile of unit mean E/atom", "full formula set",
+                                  "floor(log2(unit frame count))"],
+                          rank_tiebreak="mean available number density, then seed")
         elif regime == "composition_holdout":
             choices = candidate_formulas(card, candidates, weights["test"] * len(frames))
             assignment, policy = composition_holdout(units, frames, weights, groups, seed, choices, minimum_train)
@@ -613,13 +761,29 @@ def build(dataset, card_path, regime, out, ratios, seed, field, candidates=None,
     if audit_path:
         assignment = read_assignment(audit_path)
     assignment = {s: sorted(v) for s, v in assignment.items()}
-    leakage = audit_assignment(assignment, regime, groups, dup, held, merged, minimum_train)
+    targets = None
+    if regime == "grouped":
+        targets = quotas(len(frames), weights)
+    elif regime == "composition_holdout":
+        targets = quotas(len(frames) - len(assignment["test"]), {s: weights[s] for s in SPLITS[:2]})
+    leakage = audit_assignment(assignment, regime, groups, dup, held, merged, minimum_train, targets,
+                               defer_guards=regime != "environment_ood")
     guards = leakage.pop("selection_guards")
+    evidence = None
+    if regime != "environment_ood":
+        mode = ("composition_ood_report_only" if regime == "composition_holdout" else
+                "override" if allow_unrepresentative else "enforced")
+        evidence = representativeness({s: [frames[i] for i in assignment[s]] for s in SPLITS}, mode)
+        if guards["violations"]:
+            diagnostic = dict(selection_guards=guards, representativeness=evidence)
+            raise ValueError(f"selection guards: {json.dumps(diagnostic, sort_keys=True)}")
+        if mode == "enforced" and any(c["violations"] for c in evidence["comparisons"].values()):
+            raise ValueError(f"unrepresentative split: {json.dumps(evidence, sort_keys=True)}")
     unsupported = unsupported_formulas(frames, assignment)
     if unsupported:
         raise ValueError(f"training elemental reference cannot identify scored formulas: {unsupported}")
     if audit_path:
-        print(json.dumps(dict(leakage=leakage, guards=guards), sort_keys=True))
+        print(json.dumps(dict(leakage=leakage, guards=guards, representativeness=evidence), sort_keys=True))
         return
     if regime == "chronological":
         policy["test_horizon"] = horizon_distribution(assignment, groups)
@@ -642,23 +806,28 @@ def build(dataset, card_path, regime, out, ratios, seed, field, candidates=None,
                     block_structure=card["grouping"]["block_structure"],
                     policy=policy, splits=summary, leakage=leakage,
                     assignment=assignment, selection_guards=guards, **stats,
-                    selected_on_label_values=regime == "environment_ood" and upper == "pressure",
+                    selected_on_label_values=(regime in ("grouped", "composition_holdout") or
+                                              (regime == "environment_ood" and upper == "pressure")),
                     quarantine_role="neither trained nor scored" if regime == "environment_ood" else None,
                     tool_sha256={name: digest(Path(__file__).with_name(name).read_bytes())
                                  for name in ("dataset_card.py", "audit_labels.py")},
                     versions=dict(python=platform.python_version(), numpy=np.__version__, ase=ase.__version__),
                     checkpoint_selection="valid", frozen_report_once="test",
                     artifact_sha256={k: digest(v) for k, v in artifacts.items()})
+    if evidence is not None:
+        manifest["representativeness"] = evidence
     artifacts["manifest.json"] = json_bytes(manifest)
     publish(out, artifacts)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset", type=Path)
-    parser.add_argument("--card", required=True, type=Path)
-    parser.add_argument("--regime", required=True, choices=REGIMES)
+    parser.add_argument("dataset", type=Path, help="source extxyz or built split directory with --report-only")
+    parser.add_argument("--card", type=Path)
+    parser.add_argument("--regime", choices=REGIMES)
     destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--report-only", action="store_true", help="measure existing split files")
+    parser.add_argument("--allow-unrepresentative", action="store_true", help="override only E/atom thresholds")
     destination.add_argument("--out", type=Path)
     destination.add_argument("--audit-assignment", type=Path, help="check an existing assignment without publishing")
     parser.add_argument("--candidate", action="append", help="repeat per holdout, e.g. Li8+Li12")
@@ -669,12 +838,16 @@ def main(argv=None):
     parser.add_argument("--split-field", choices=("group_id_merged", "group_id"))
     args = parser.parse_args(argv)
     try:
+        if args.report_only:
+            return report_only(args.dataset)
+        if not (args.card and args.regime):
+            parser.error("build or audit requires dataset, --card and --regime")
         ratios = tuple(float(s) for s in args.ratios.split("/"))
         if (len(ratios) != 3 or not all(0 < r < 1 for r in ratios)
                 or not math.isclose(sum(ratios), 1)):
             raise ValueError("--ratios requires three positive fractions summing to one")
         build(args.dataset, args.card, args.regime, args.out, ratios, args.seed, args.split_field,
-              args.candidate, args.upper_axis, not args.no_low_density, args.audit_assignment)
+              args.candidate, args.upper_axis, not args.no_low_density, args.audit_assignment, args.allow_unrepresentative)
     except (ValueError, KeyError, OSError) as exc:
         parser.error(str(exc))
 

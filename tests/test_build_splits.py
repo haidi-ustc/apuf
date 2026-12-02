@@ -1,6 +1,6 @@
 """Split policies on small, indexed extxyz files with controlled card evidence."""
 from collections import Counter
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from io import StringIO
 import json
@@ -24,13 +24,13 @@ class SplitTests(unittest.TestCase):
         self.data = self.root / "source.xyz"
         self.card = self.root / "card.json"
 
-    def fixture(self, groups, sizes=None, pressures=None, volumes=None, near=(), exact=(), cross=(), merged=None):
+    def fixture(self, groups, sizes=None, pressures=None, volumes=None, near=(), exact=(), cross=(), merged=None, energies=None):
         records = []
         for i in range(len(groups)):
             n = sizes[i] if sizes else 2
             p = pressures[i] if pressures else i + 1
             v = volumes[i] if volumes else 20 + i
-            records.append(f'{n}\nProperties=species:S:1:pos:R:3:forces:R:3 energy={i*n} id={i} '
+            records.append(f'{n}\nProperties=species:S:1:pos:R:3:forces:R:3 energy={(energies[i] if energies is not None else i)*n} id={i} '
                            f'Lattice="{v} 0 0 0 1 0 0 0 1" stress="{-3*p} 0 0 99 0 0"\n'
                            + "".join(f'Li {a} {i} 0 {i} 2 -3\n' for a in range(n)))
         self.records = [r.encode() for r in records]
@@ -61,10 +61,83 @@ class SplitTests(unittest.TestCase):
                              b"".join(self.records[i] for i in indices))
         return assignment, manifest
 
+    def test_extreme_family_in_train_and_measured_distributions(self):
+        groups = [0]*12 + list(range(1, 89))
+        energies = [.2]*12 + [-.1, .1]*44
+        self.fixture(groups, energies=energies)
+        a, m = self.build("grouped")
+        self.assertTrue(set(range(12)).issubset(a["train"]))
+        self.assertTrue(m["selected_on_label_values"])
+        self.assertEqual([len(a[s]) for s in splits.SPLITS], [80, 10, 10])
+        for s, ii in a.items():
+            measured = m["representativeness"]["splits"][s]
+            e = np.array(energies)[ii]
+            self.assertAlmostEqual(measured["energy_per_atom"]["mean"], e.mean())
+            self.assertAlmostEqual(measured["energy_per_atom"]["std"], e.std())
+            np.testing.assert_allclose(measured["energy_per_atom"]["quantiles"],
+                                       np.percentile(e, [5, 25, 50, 75, 95]))
+            np.testing.assert_allclose(measured["number_density"]["quantiles"],
+                                       np.percentile([2/(20+i) for i in ii], [5, 25, 50, 75, 95]))
+            f = np.array([[i, 2, 3] for i in ii for _ in range(2)])
+            np.testing.assert_allclose(measured["abs_force_component"]["quantiles"],
+                                       np.percentile(f, [5, 25, 50, 75, 95]))
+            self.assertAlmostEqual(measured["abs_force_component"]["mean"], f.mean())
+            self.assertEqual(measured["atom_count_histogram"], {"2": len(ii)})
+            if s != "train":
+                self.assertLessEqual(max(Counter(groups[i] for i in ii).values()), len(ii)/5)
+                training = np.array(energies)[a["train"]]
+                self.assertLessEqual(abs(e.mean() - training.mean()), .1)
+                self.assertAlmostEqual(m["representativeness"]["comparisons"][s]["std_ratio"],
+                                       e.std()/training.std())
+        # Re-read physical members even if the cached manifest claims something else.
+        out = self.root / "out"
+        (out / "manifest.json").unlink()
+        with redirect_stdout(StringIO()) as buf:
+            splits.main(["--report-only", str(out)])
+        self.assertEqual(json.loads(buf.getvalue())["splits"], m["representativeness"]["splits"])
+
+    def test_impossible_quota_and_energy_override_are_independent(self):
+        self.fixture([i//10 for i in range(100)])
+        with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+            self.build("grouped", "bad", "--allow-unrepresentative")
+        self.assertIn("quota", err.getvalue())
+        self.assertFalse((self.root / "bad").exists())
+        self.fixture([0]*20 + list(range(1, 81)), energies=[10]*20 + [0]*80)
+        with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+            self.build("grouped", "bad")
+        self.assertIn("std_ratio", err.getvalue())
+        self.assertIn("abs_force_component", err.getvalue())
+        self.assertFalse((self.root / "bad").exists())
+        _, m = self.build("grouped", "override", "--allow-unrepresentative")
+        guard = m["representativeness"]
+        self.assertEqual(guard["mode"], "override")
+        self.assertEqual(guard["comparisons"]["valid"]["std_ratio"], 0.)
+        self.assertIn("mean_difference", guard["comparisons"]["valid"]["violations"])
+
+    def test_chronological_energy_override_cannot_bypass_group_cap(self):
+        groups = [i//10 for i in range(50)]
+        self.fixture(groups, energies=([0]*8 + [1, 2])*5)
+        with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+            self.build("chronological")
+        diagnostic = json.loads(err.getvalue().split("unrepresentative split: ")[1])
+        for role in ("valid", "test"):
+            self.assertEqual(diagnostic["comparisons"][role]["violations"], ["mean_difference"])
+            self.assertIsNone(diagnostic["comparisons"][role]["std_ratio"])
+        _, m = self.build("chronological", "override", "--allow-unrepresentative")
+        self.assertEqual(m["selection_guards"]["largest_group_share"], {"valid": .2, "test": .2})
+        self.assertEqual(m["representativeness"]["mode"], "override")
+        self.fixture([0]*30 + [1]*10 + [2]*10, energies=[0]*50)
+        with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+            self.build("chronological", "refused", "--allow-unrepresentative")
+        report = json.loads(err.getvalue().split("selection guards: ")[1])
+        self.assertIn("valid_group_share", report["selection_guards"]["violations"])
+        self.assertEqual(report["representativeness"]["splits"]["valid"]["energy_per_atom"]["mean"], 0.)
+        self.assertFalse((self.root / "refused").exists())
+
     def test_grouped_audits_naive_assignment_and_shuffles_reproducibly(self):
-        groups = list(range(10))*3
-        self.fixture(groups, near=[[1, 21, .008]])
-        naive = {"train": list(range(24)), "valid": [24, 25, 26], "test": [27, 28, 29]}
+        groups = list(range(50))*3
+        self.fixture(groups, near=[[1, 51, .008]], energies=np.arange(150)*.001)
+        naive = {"train": list(range(120)), "valid": list(range(120, 135)), "test": list(range(135, 150))}
         with self.assertRaisesRegex(ValueError, "overlap"):
             splits.audit_assignment(naive, "grouped", groups, self.evidence["duplicates"])
         a, manifest = self.build("grouped", "a", "--seed", "7")
@@ -74,28 +147,28 @@ class SplitTests(unittest.TestCase):
         self.assertNotEqual(a, c)
         self.assertEqual((self.root / "a/manifest.json").read_bytes(),
                          (self.root / "b/manifest.json").read_bytes())
-        self.assertEqual({k: len(v) for k, v in a.items()}, {"train": 24, "valid": 3, "test": 3})
+        self.assertEqual({k: len(v) for k, v in a.items()}, {"train": 120, "valid": 15, "test": 15})
         self.assertEqual(manifest["leakage"]["overlapping_groups"], [])
         self.assertEqual(manifest["leakage"]["near_pairs_checked"], 1)
         ref = manifest["reference_energy_per_atom"]
         self.assertEqual(ref["basis"], "train_only")
-        self.assertAlmostEqual(ref["values"]["Li2"], sum(a["train"])/24)
+        self.assertAlmostEqual(ref["values"]["Li2"], sum(a["train"])*.001/120)
 
     def test_grouped_stratification_preserves_representable_size_and_formula_shares(self):
-        groups = [g for g in range(20) for _ in range(2 if g < 10 else 4)]
-        self.fixture(groups, [2 if g < 10 else 8 for g in groups])
+        groups = [g for g in range(100) for _ in range(2 if g < 50 else 4)]
+        self.fixture(groups, [2 if g < 50 else 8 for g in groups], energies=np.arange(len(groups))*.001)
         _, m = self.build("grouped", "balanced", "--seed", "42")
-        for part, copies in (("train", 8), ("valid", 1), ("test", 1)):
+        for part, copies in (("train", 40), ("valid", 5), ("test", 5)):
             self.assertEqual(m["splits"][part]["compositions"], {"Li2": 2*copies, "Li8": 4*copies})
             self.assertEqual(m["splits"][part]["group_size_histogram"], {"2": copies, "4": copies})
 
     def test_chronological_checks_each_group_in_file_order(self):
-        groups = [0, 1]*10 + [2, 3, 3]
+        groups = [g + 4*k for k in range(5) for g in [0, 1]*10 + [2, 3, 3]]
         self.fixture(groups, near=[[0, 2, .002]])
-        a, m = self.build("chronological")
-        self.assertEqual(a["valid"], [16, 17])
-        self.assertEqual(a["test"], [18, 19, 22])
-        self.assertEqual(m["leakage"]["overlapping_groups"], [0, 1, 3])
+        a, m = self.build("chronological", "out", "--allow-unrepresentative")
+        self.assertEqual(a["valid"], [i + 23*k for k in range(5) for i in [16, 17]])
+        self.assertEqual(a["test"], [i + 23*k for k in range(5) for i in [18, 19, 22]])
+        self.assertEqual(m["leakage"]["overlapping_groups"], [g+4*k for k in range(5) for g in [0, 1, 3]])
         self.assertEqual(m["leakage"]["near_pairs_crossing"], 0)
 
     def test_crossing_near_and_cross_size_evidence_reported_together(self):
@@ -126,11 +199,11 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(report["overlapping_group_count"], 0)
         self.assertEqual(report["near_pairs_crossing"], 0)
         self.assertEqual(report["exact_classes_crossing"], 0)
-        self.assertFalse(report["selection_guards"]["violations"])
+        self.assertCountEqual(report["selection_guards"]["violations"], ["valid_group_share", "test_group_share"])
 
     def test_grouped_links_duplicate_endpoints_across_base_groups(self):
-        groups = list(range(12))
-        self.fixture(groups, near=[[0, 1, 0], [1, 11, .007]], exact=[[0, 1]])
+        groups = list(range(60))
+        self.fixture(groups, energies=np.arange(60)*.001, near=[[0, 1, 0], [1, 11, .007]], exact=[[0, 1]])
         a, _ = self.build("grouped", "out", "--split-field", "group_id")
         part = next(v for v in a.values() if 1 in v)
         self.assertTrue({0, 11}.issubset(part))
@@ -138,15 +211,15 @@ class SplitTests(unittest.TestCase):
     def test_composition_holdout_counts_mixed_groups_and_all_candidates(self):
         sizes = [16]*6 + [32, 32, 32, 8, 12, 4, 4, 4]
         groups = [0, 0, 1, 1, 2, 2, 0, 3, 4, 5, 6, 7, 8, 9]
-        self.fixture(groups, sizes)
+        self.fixture([g+10*k for k in range(10) for g in groups], sizes*10)
         a, m = self.build("composition_holdout")
-        self.assertEqual(a["test"], list(range(7)))
+        self.assertEqual(a["test"], [i+14*k for k in range(10) for i in range(7)])
         policy = m["policy"]
         self.assertEqual(policy["held_out_formulas"], ["Li16"])
-        self.assertEqual(policy["mixed_groups_moved"], [0])
+        self.assertEqual(policy["mixed_groups_moved"], [10*k for k in range(10)])
         candidates = {tuple(c["formulas"]): c for c in policy["candidates"]}
         for choice, count in [(("Li16",), 7), (("Li32",), 5), (("Li8", "Li12"), 2)]:
-            self.assertEqual(candidates[choice]["split_sizes"]["test"], count)
+            self.assertEqual(candidates[choice]["split_sizes"]["test"], count*10)
         self.assertNotIn("Li16", m["reference_energy_per_atom"]["values"])
 
     def test_environment_threshold_excludes_reserved_groups_and_detects_both_tails(self):
@@ -231,13 +304,15 @@ class SplitTests(unittest.TestCase):
 
     def test_base_cuts_move_for_merged_near_and_exact_links(self):
         groups = [0]*4 + [1]*4 + [2]*20 + [3]*10
-        self.fixture(groups, merged=[0]*8 + [1]*20 + [2]*10,
-                     near=[[23, 24, .01], [24, 25, 0]], exact=[[24, 25]])
-        a, m = self.build("chronological")
+        self.fixture([g+4*k for k in range(5) for g in groups],
+                     merged=[g+3*k for k in range(5) for g in [0]*8 + [1]*20 + [2]*10],
+                     near=[[a+38*k, b+38*k, d] for k in range(5) for a,b,d in [(23, 24, .01), (24, 25, 0)]],
+                     exact=[[24+38*k, 25+38*k] for k in range(5)])
+        a, m = self.build("chronological", "out", "--allow-unrepresentative")
         self.assertTrue(set(range(8)).issubset(a["train"]))
         self.assertTrue({23, 24, 25}.issubset(a["train"]))
-        self.assertEqual(a["test"], [26, 27, 37])
-        self.assertEqual(m["policy"]["test_horizon"]["histogram"], {"1": 1, "2": 2})
+        self.assertEqual(a["test"], [i+38*k for k in range(5) for i in [26, 27, 37]])
+        self.assertEqual(m["policy"]["test_horizon"]["histogram"], {"1": 5, "2": 10})
         self.assertEqual(m["policy"]["test_horizon"]["median"], 2)
 
     def test_elemental_reference_on_unseen_formula_and_train_only_tensor_statistics(self):
@@ -258,7 +333,10 @@ class SplitTests(unittest.TestCase):
         self.evidence["compositions"] = [{"counts": c, "frames": 10}
                                          for c in ({"H": 1}, {"Li": 1}, {"H": 1, "Li": 1})]
         self.card.write_text(json.dumps(self.evidence))
-        a, m = self.build("composition_holdout", "ood", "--candidate", "HLi", "--candidate", "HLi+H")
+        a, m = self.build("composition_holdout", "ood", "--ratios", ".5/.25/.25", "--candidate", "HLi", "--candidate", "HLi+H")
+        evidence = m["representativeness"]
+        self.assertEqual(evidence["mode"], "composition_ood_report_only")
+        self.assertCountEqual(evidence["comparisons"]["test"]["violations"], ["mean_difference", "std_ratio"])
         train = np.array(a["train"])
         ref = m["elemental_reference"]
         self.assertEqual(ref["elements"], ["H", "Li"])
