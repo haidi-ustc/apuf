@@ -15,6 +15,7 @@
 - The label audit distinguishes declared force units and tensor conventions from independent measurements, reports unverifiable atom assignments, and separates EOS slope deviations from unit discrimination. Per-frame records are available with `--frames-out`. The float64 derivative contract now records the roundoff crossover down to h = 10⁻⁷ and checks torque on four seeds.
 - Stage s17 adds dataset registry cards with provenance, label coverage and ranges, duplicate pair counts, and per-frame structural or trajectory groups. Cards now identify duplicate pairs, compare periodic supercells, and report block-period evidence and merged families for split checks.
 - Stage s18 adds four audited split policies, train-only elemental and tensor statistics, base-run chronological cuts, and guarded OOD quarantine. The cross-size audit found 378 supercell duplicate crossings in the published v0.7.2 sequential benchmark, including 43 of 751 test frames duplicated in train.
+- Stage s19 adds held-out energy, force and stress metrics, train-only baselines, and composition and structural error breakdowns.
 
 
 ## Unreleased — v0.7.1 candidate (S1–S3 code; not yet accepted)
