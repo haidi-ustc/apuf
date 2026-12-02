@@ -1,0 +1,12 @@
+source: "Li.xyz as supplied for the APUF v0.7.x line; single-element Li extxyz, 7,509 frames"
+citation: null
+provenance: "Parsed by docs/DATA_PIPELINE_MATTERSIM_V061.md (the MatterSim fine-tuning data path); the file itself declares no units, reference states or DFT settings. Label conventions for this file are recorded in reports/li_label_declaration.json and corroborated in reports/s16_li_audit.json."
+license: null
+redistribution_status: unknown
+dft_functional: null
+pseudopotential: null
+cutoff: null
+convergence_settings: null
+temperature: null
+pressure: null
+phase: null
