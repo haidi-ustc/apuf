@@ -25,12 +25,26 @@ def source_label_audit(path, source_digest):
     if (item.get("status") not in ("resolved", "unresolved") or not isinstance(conversion, dict)
             or not all(isinstance(conversion.get(k), dict) for k in ("energy", "forces", "stress"))):
         raise ValueError(f"{path}: missing usable conversion record for this source")
+    declaration = item.get("declaration") or {}
+    verdicts = item.get("field_verdicts", {})
+    if (not isinstance(declaration, dict) or not isinstance(verdicts, dict) or
+            not all(isinstance(v, dict) for v in verdicts.values())):
+        raise ValueError(f"{path}: invalid declaration metadata or field verdicts")
+    fields = {k: v["declared"] for k, v in verdicts.items() if v.get("declared") is not None}
+    fields.update(item.get("declared_fields", {}))
+    if not declaration and fields:
+        # Inline declarations are part of the digest-bound extxyz source.
+        declaration = {"id": "extxyz-header", "sha256": source_digest}
     return {
         "audit_json": str(path.resolve()),
         "audit_sha256": hashlib.sha256(data).hexdigest(),
         "source_sha256": source_digest,
         "status": item["status"],
         "conversion": conversion,
+        "declaration_id": declaration.get("id"),
+        "declaration_sha256": declaration.get("sha256"),
+        "declared_fields": fields,
+        "field_verdicts": verdicts,
     }
 
 
@@ -38,6 +52,16 @@ def write_label_audit(report, out_dir, audit):
     if report["source_sha256"] != audit["source_sha256"]:
         raise ValueError("input changed between audit verification and split preparation")
     report["label_audit"] = audit
+    if audit["field_verdicts"]:
+        # The splitter copied the label bytes verbatim. Record their source
+        # units, including any disputed claim alongside its measured verdict.
+        fields = audit["declared_fields"]
+        report["units"] = {"positions": fields.get("cell.unit", "Angstrom")}
+        for key, field in (("energy", "energy.unit"), ("forces", "force.unit"), ("stress", "stress.unit")):
+            if field in fields:
+                report["units"][key] = fields[field]
+    for name, split in report["splits"].items():
+        split["sha256"] = _sha256(Path(out_dir) / f"{name}.extxyz")
     target = Path(out_dir) / "dataset_manifest.json"
     stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=out_dir, delete=False)
     tmp = Path(stream.name)

@@ -11,6 +11,7 @@
 - Added `benchmarks/compare_three_models.py` for sequential cross-environment APUF/MatterSim/CHGNet runs and unified test metrics.
 - Added stress unit conversion and comparison protocol tests.
 - Stage s14 freezes the v0.7.2 source and metric definitions, adds optional run provenance to trainer checkpoints, and adds an offline three-split reproduction command.
+- Stage s16 audits digest-bound label declarations and split-manifest units. It reports per-field measurements, contradictions, and composition abstentions, and records the declaration and audit digests alongside the verdicts in prepared manifests.
 
 
 ## Unreleased — v0.7.1 candidate (S1–S3 code; not yet accepted)

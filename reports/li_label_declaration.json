@@ -1,0 +1,24 @@
+{
+  "declaration": "li-dataset-label-conventions-v1",
+  "source_sha256": "26b790601a03dc28a8ff6c334ee0546746519714dbaa11c0b85d15c08ecb1f12",
+  "declared": {
+    "energy": {"unit": "eV", "normalization": "total"},
+    "force": {"unit": "eV/Angstrom", "components": "xyz, one vector per atom, in file atom order"},
+    "stress": {"unit": "eV/Angstrom^3", "sign": "tensile-positive",
+               "layout": "nine numbers in the extxyz header, row-major 3x3",
+               "shear": "tensor components (each off-diagonal counted as written, not doubled)"},
+    "cell": {"unit": "Angstrom", "convention": "row-vector, right-handed (determinant > 0)"}
+  },
+  "evidence": [
+    "docs/DATA_PIPELINE_MATTERSIM_V061.md:34 - the pipeline converts ASE stress from eV/Angstrom^3 to GPa only for the MatterSim dataloader; APUF training keeps eV/Angstrom^3.",
+    "docs/FORCE_STRESS_TRAINING.md:43 - test_li_labels_are_tensile_positive_eV_per_A3 fits E(V) on examples/Li.xyz (63 frames) and regresses tr(sigma)/3 on dE/dV: slope 1.06, correlation 0.98, i.e. labels share the model's sign and units.",
+    "Driver audit of the full 7,509-frame dataset (tools/audit_labels.py): the 16-atom test group gives slope 1.0413 with r 0.9694, the 32-atom and 16-atom train groups give 0.6629 (r 0.9093) and 0.6612 (r 0.8355). All are consistent with +1 in eV/Angstrom^3 and incompatible with +/-160 (GPa), +/-1602 (kBar) or +/-V (virial).",
+    "Cell determinants of all 7,509 frames are positive (134.4 to 879.6 Angstrom^3), so the raw header tensor order is a right-handed row-major 3x3.",
+    "No NaN or non-finite energy, force or stress value in 7,509 frames; the stress tensor is exactly symmetric in every frame."
+  ],
+  "limits": [
+    "The file declares no units of its own; this record is the source declaration the audit consumes, and the audit must still fail if the measurement contradicts it.",
+    "Upstream atom ordering inside the original trajectory cannot be verified from the extxyz file; only shape consistency with the per-frame atom count is checked.",
+    "The 8- and 12-atom composition groups (11 and 72 frames) span too little volume for an independent sign/unit verdict; they inherit the declaration and are not separate evidence."
+  ]
+}

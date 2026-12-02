@@ -80,8 +80,27 @@ An explicit source can declare `energy_unit`, `energy_normalization`, `force_uni
 
 For stress, compare the raw tensor with ASE’s reconstruction **before** trusting a symmetric Voigt representation. The extxyz `stress` matrix is serialized in Fortran order (xx, yx, zx, xy, yy, zy, xz, yz, zz). ASE uses (xx, yy, zz, yz, xz, xy) and stores physical shear stress once in each six-vector entry. Each off-diagonal appears twice in the full matrix. An independently stored six-list with distinguishable shears can expose a permutation or a factor of two. Forming a six-list from a nine-entry label and expanding it again only checks reader arithmetic. A symmetric tensor cannot distinguish a transpose of its serialization.
 
-Within each exact composition, the audit fits E(V) and compares the fitted dE/dV with the label tr(σ)/3. For total energy in eV and volume in Å³, slope near +1 supports tensile-positive eV/Å³ and near −1 supports compressive-positive eV/Å³. Magnitudes near 160 or 1602 suggest GPa or kBar, respectively. A separate fit divides the stored tensor by each frame’s volume to check the virial hypothesis. A declared eV virial with a calibrated sign requires this volume division on every frame. The JSON reports the fitted slopes, correlations and group verdict. Insufficient volume variation, weak correlation, ambiguous units and conflicting declarations are evidence gaps.
+Within each exact composition, the audit fits E(V) and compares dE/dV with the stored tr(σ)/3. The slope interpretations below assume total energy in eV and volume in Å³.
 
-Run `python tools/audit_labels.py PATH --json OUT.json` for one source or a split directory. Inspect the sibling Markdown summary and the per-file JSON records. Exit 0 means resolved, 2 means unresolved evidence, and 1 means a file error. The small example may have a truncated final frame. The complete measurement-host source is used for the dataset audit.
+| Fitted slope | Interpretation |
+|---|---|
+| Near +1 or −1 | Tensile-positive or compressive-positive stress in eV/Å³, respectively. |
+| Magnitude near 160 or 1602 | GPa or kBar, respectively. The slope sign gives the convention. |
+| Magnitude on the scale of the cell volume | Candidate virial in eV. Repeat the fit after dividing each stored tensor by its own volume. |
 
-To bind the result to a prepared split, pass `--audit-json OUT.json` to `tools/prepare_dataset.py` with the audited input. The manifest’s `label_audit` records the source SHA-256, SHA-256 of the exact JSON bytes, resolution status, and source-specific conversion fields. A report for different input bytes is rejected. An unresolved record retains the evidence gap for later review.
+A composition may vote on the hydrostatic convention only with **at least 30 usable frames**, **(Vmax − Vmin)/mean(V) ≥ 0.01**, and **|r| ≥ 0.8**. The report prints all three measurements and the fitted slope for each group. The shared slope classifier allows 35% relative deviation around the recognized unit scales. For example, the driver measured a slope of 1.0413 with r = 0.9694 in the 16-atom test group. The 11-frame Li8 group falls below the count threshold. The Li12 group’s |r| = 0.22 falls below the correlation threshold.
+
+The JSON and Markdown report verdicts separately for energy unit and normalization, force unit, stress unit and sign, tensor layout, shear factor and cell handedness.
+
+| Verdict | Evidence required | Gate effect |
+|---|---|---|
+| `resolved` | A declaration agrees with a numerical check. Each field records the declared value and its measurement. | Counts as corroboration. |
+| `contradicted` | Measured values or a conflicting stored label disagree with the declaration. | Veto, even if other groups agree. |
+| `undeclared` | The field lacks an applicable declaration and the available data cannot establish it. | Veto. |
+| `insufficient` | The measurement cannot distinguish the alternatives, or a composition fails an eligibility threshold. | The group abstains. It can inherit the same source’s corroborated declaration without voting. If all groups abstain, the field still lacks corroboration. |
+
+The E/V fit checks the energy and stress scales jointly. At fixed composition, switching between total energy and energy per atom changes the slope by the atom count. The audit also compares both interpretations with an applicable per-atom energy range. For force units it reports the numerical force scale and ASE readback. An independent energy change along an atomic displacement would be needed to calibrate the producer’s force scale directly. For a symmetric nine-entry stress, comparing raw values to ASE checks shear packing. Upstream shear calibration requires independent data.
+
+For the full Li trajectory, pass `--declaration reports/li_label_declaration.json` to `tools/audit_labels.py`. The audit checks the declaration’s `source_sha256` against the input bytes. A split-directory audit reads the local `dataset_manifest.json` units block and verifies member digests or reconstructs the source digest from indexed frames. The archived Li splits can also be identified by their recorded source and member digests. The report retains declaration provenance and limits. Exit 0 requires corroborated fields and valid data, 2 indicates outstanding convention or data findings, and 1 indicates an input, digest or file error.
+
+Pass `--audit-json OUT.json` to `tools/prepare_dataset.py` to attach the audit for that source. The manifest records the declaration ID and digest, source digest, digest of the audit JSON bytes, per-field verdicts with measurements, conversion metadata, and split member digests. Earlier manifests without `label_audit` still load.
