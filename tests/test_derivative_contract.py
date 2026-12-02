@@ -2,8 +2,11 @@
 
 Each periodic sweep freezes the rc + skin graph and checks its physical cutoff
 mask at every probe, so forming a derivative never differentiates a graph rebuild.
+The wrapper constructs symmetric stress by symmetrizing the strain and its gradient.
+We check that construction exactly and check its six independent values against energy slopes.
 Torque uses an isolated cluster because a periodic cell can transmit boundary torque.
 """
+from decimal import Decimal
 import math
 
 import numpy as np
@@ -18,7 +21,7 @@ from test_stress_convention import _VolumeSpring
 from train_apuf import GPA_PER_EV_A3, evaluate as trainer_evaluate
 
 
-STEPS = (1e-2, 1e-3, 1e-4, 1e-5)
+STEPS = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7)
 SKIN = 0.25
 EPS = np.finfo(np.float64).eps
 
@@ -142,7 +145,23 @@ class DerivativeContract(ContractCase):
         truncation.extend(abs(coarse-fine)/99 for coarse, fine in zip(fd, fd[1:]))
         bounds = [4*trunc + floor for trunc, floor in zip(truncation, floors)]
         best = min(range(len(STEPS)), key=bounds.__getitem__)
+        crossing = "unbracketed"
+        for i in range(1, len(STEPS)):
+            if 4*truncation[i-1] > floors[i-1] and 4*truncation[i] <= floors[i]:
+                crossing = f"[{STEPS[i]:g},{STEPS[i-1]:g}]"
+                break
+        errors = [abs(d-target) for d in fd]
+        minimum = min(errors)
+        i = errors.index(minimum)
+        if errors.count(minimum) > 1:
+            observed = "tied"
+        elif i == 0 or i == len(STEPS)-1:
+            observed = "endpoint"
+        else:
+            observed = "interior"
         print(f"s16 seed={seed} {name} AD={target:.12g} selected_h={STEPS[best]:g}"
+              f" estimated_crossover={crossing} observed_min_h={STEPS[i]:g}"
+              f" observed_min_error={minimum:.3e} observed_minimum={observed}"
               "  h / FD / abs_error / truncation / floor / tolerance "
               + "  ".join(f"{h:g}/{d:.12g}/{abs(d-target):.3e}/{tr:.3e}/{fl:.3e}/{tol:.3e}"
                           for h, d, tr, fl, tol in zip(STEPS, fd, truncation, floors, bounds)))
@@ -169,14 +188,10 @@ class DerivativeContract(ContractCase):
             with self.case(seed, atoms):
                 energy, force, stress = g.efs(model)
                 residual = torch.linalg.vector_norm(force.sum(dim=0)).item()
-                dense_force = g.dense_efs(model)[1]
-                noise = torch.linalg.vector_norm(force-dense_force, dim=1).sum().item()
                 operations = len(g.shifts) + len(atoms)
                 gamma = operations*EPS/(1.-operations*EPS)
-                rounding = gamma*torch.linalg.vector_norm(force, dim=1).sum().item()
-                floor = noise + rounding
-                print(f"s16 seed={seed} net_force={residual:.3e} sparse_dense={noise:.3e} "
-                      f"rounding={rounding:.3e} floor={floor:.3e} eV/Å")
+                floor = gamma*torch.linalg.vector_norm(force, dim=1).sum().item()
+                print(f"s16 seed={seed} net_force={residual:.3e} roundoff_floor={floor:.3e} eV/Å")
                 self.assertGreater(floor, 0.)
                 self.assertLessEqual(residual, floor)
                 q, _ = np.linalg.qr(np.random.default_rng(seed).normal(size=(3, 3)))
@@ -194,23 +209,23 @@ class DerivativeContract(ContractCase):
         has no boundary torque, so its Cartesian forces have zero net moment
         about its centroid, including for noncentral many-body interactions.
         """
-        seed, atoms, model, _ = self.cases[-1]
-        cluster = atoms.copy()
-        cluster.pbc = False
-        centered = cluster.positions - cluster.positions.mean(axis=0)
-        diameter = np.linalg.norm(centered[:, None] - centered[None, :], axis=2).max()
-        cluster.positions[:] = centered*(2./diameter)
-        with self.case(seed, cluster):
-            g = FrozenGeometry(cluster, build_neighbor_graph(cluster, RC, SKIN))
-            _, force, _ = energy_force_stress(model, g.z, g.pos, g.cell, create_graph=False,
-                                             **g.kwargs)
-            r = g.pos - g.pos.mean(dim=0)
-            torque = torch.linalg.vector_norm(torch.cross(r, force, dim=1).sum(dim=0)).item()
-            scale = (torch.linalg.vector_norm(r, dim=1) * torch.linalg.vector_norm(force, dim=1)).sum()
-            floor = 128*EPS*scale.item()
-            print(f"s16 seed={seed} torque={torque:.3e} floor={floor:.3e} eV")
-            self.assertGreater(floor, 0.)
-            self.assertLessEqual(torque, floor)
+        for seed, atoms, model, _ in self.cases:
+            cluster = atoms.copy()
+            cluster.pbc = False
+            centered = cluster.positions - cluster.positions.mean(axis=0)
+            diameter = np.linalg.norm(centered[:, None] - centered[None, :], axis=2).max()
+            cluster.positions[:] = centered*(2./diameter)
+            with self.case(seed, cluster):
+                g = FrozenGeometry(cluster, build_neighbor_graph(cluster, RC, SKIN))
+                _, force, _ = energy_force_stress(model, g.z, g.pos, g.cell, create_graph=False,
+                                                 **g.kwargs)
+                r = g.pos - g.pos.mean(dim=0)
+                torque = torch.linalg.vector_norm(torch.cross(r, force, dim=1).sum(dim=0)).item()
+                scale = (torch.linalg.vector_norm(r, dim=1) * torch.linalg.vector_norm(force, dim=1)).sum()
+                floor = 128*EPS*scale.item()
+                print(f"s16 seed={seed} torque={torque:.3e} floor={floor:.3e} eV")
+                self.assertGreater(floor, 0.)
+                self.assertLessEqual(torque, floor)
 
     def test_tensile_positive_volume_slope(self):
         """Tensile stress is +dE/dV. A positive stiffness has negative stress
@@ -234,11 +249,16 @@ class DerivativeContract(ContractCase):
                         self.assertGreater(pressure*(-fraction), 0.)
 
     def test_gpa_conversion_in_metrics_and_report(self):
-        # Exact SI elementary charge in joules per eV, m³ per Å³, Pa per GPa.
-        si_factor = 1.602176634e-19/(1e-10)**3/1e9
-        # The trainer uses the historical 160.21766208 (8.24 ppb below SI).
-        self.assertEqual(GPA_PER_EV_A3, 160.21766208)
-        self.assertAlmostEqual(GPA_PER_EV_A3, si_factor, delta=1e-8*si_factor)
+        # 2019 SI definition and the CODATA 2014 published central value in J/eV.
+        cubic_angstrom = Decimal("1e-10")**3
+        pascals_per_gpa = Decimal("1e9")
+        si = Decimal("1.602176634e-19") / cubic_angstrom / pascals_per_gpa
+        historical = Decimal("1.6021766208e-19") / cubic_angstrom / pascals_per_gpa
+        self.assertEqual(GPA_PER_EV_A3, float(historical))
+        # Only the historical constant is rounded to binary64 in this comparison.
+        half_ulp = Decimal.from_float(math.ulp(float(historical))) / 2
+        budget = abs(si - historical) + half_ulp  # relative bound 8.23879207e-9
+        self.assertLessEqual(abs(Decimal.from_float(GPA_PER_EV_A3) - si), budget)
         seed, atoms, model, g = self.cases[0]
         with self.case(seed, atoms):
             e, f, s = g.efs(model)

@@ -22,7 +22,7 @@ def source_label_audit(path, source_digest):
         raise ValueError(f"{path}: expected one audit entry for source SHA-256 {source_digest}")
     item = matches[0]
     conversion = item.get("conversion")
-    if (item.get("status") not in ("resolved", "unresolved") or not isinstance(conversion, dict)
+    if (item.get("status") not in ("resolved", "declaration_only", "unresolved") or not isinstance(conversion, dict)
             or not all(isinstance(conversion.get(k), dict) for k in ("energy", "forces", "stress"))):
         raise ValueError(f"{path}: missing usable conversion record for this source")
     declaration = item.get("declaration") or {}

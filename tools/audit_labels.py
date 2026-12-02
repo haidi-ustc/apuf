@@ -1,9 +1,9 @@
 """Audit stored extxyz labels and their interpretation by ASE before splitting.
 
-Run python tools/audit_labels.py FILE_OR_SPLIT_DIRECTORY --json report.json.
-Conversion fields describe the source. A null value means unresolved. The
-six-vector shear factor is stored shear divided by the matrix shear, so divide
-the three stored Voigt shears by this factor when unpacking them.
+Audit a file or split directory with --json OUT and an optional digest-bound
+--declaration FILE. Use --frames-out PATH for the individual frame records.
+Field verdicts distinguish measured and declared conversion factors.
+The six-vector shear factor is stored shear divided by physical matrix shear.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from ase.io import read
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.data_pipeline import _parse_properties
-from src.stress_convention import classify, stress_volume_consistency
+from src.stress_convention import LABEL_GATE_MIN_ABS_CORRELATION, stress_volume_consistency
 
 
 VOIGT = ("xx", "yy", "zz", "yz", "xz", "xy")
@@ -42,16 +42,6 @@ ENERGY_KEYS = ("energy", "energy_per_atom", "total_energy", "free_energy", "REF_
 FORCE_KEYS = ("forces", "force", "REF_forces")
 SIX_KEYS = ("stress_voigt", "stress6", "stress_6", "voigt_stress")
 STRESS_KEYS = ("stress", "stress_tensor", "stress9", "stress_9", "REF_stress", *SIX_KEYS, "virial")
-# Identity binds the empirical Li sanity range to the packaged example and
-# the dataset/split entries in reports/v072_provenance.json.
-LI_DIGESTS = {
-    "39dac301c781a48b42f6ab8a9418a16a31af9f18187021ea8bd81042bbb3a79c",
-    "26b790601a03dc28a8ff6c334ee0546746519714dbaa11c0b85d15c08ecb1f12",
-    "47290ef2edb891b032b663f90505602b87a5304a391d49f6bb2e0b2cd81edbf3",
-    "dfbcf83510d7f3a7b27e6f97328bee84d19d1135268190f737b0575f666e2b4f",
-    "79a3261fc3151f210e106bb498b0225b12c1e82a91e34fbd571008afbadeb832",
-}
-LI_RANGE = (-1.9065, -.2405)  # includes the rounding interval in the published range
 HEADER_ITEM = re.compile(r'''(?P<key>[^\s=]+)\s*=\s*(?P<value>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\{[^}]*\}|\[[^\]]*\]|[^\s]+)''')
 
 
@@ -95,6 +85,15 @@ def unit_name(value):
             .replace("å", "a").replace("³", "3").replace("^", "").replace(" ", ""))
 
 
+def layout_name(value):
+    layout = str(value).strip().lower().replace("_", "-").replace("×", "x")
+    if ("symmetric" in layout and "3x3" in layout) or any(t in layout for t in ("row-major", "column-major", "fortran")):
+        return "symmetric_3x3"
+    if "voigt" in layout or layout in ("six", "6"):
+        return "voigt_6"
+    return None
+
+
 def canonical_fields(declared):
     """Translate source declarations while keeping the original wording in the report."""
     fields = {}
@@ -123,15 +122,13 @@ def canonical_fields(declared):
                 raise ValueError(f"unsupported {field}: {record[key]!r}")
             fields[field] = choices[value]
     if "layout" in stress:
-        layout = str(stress["layout"]).lower().replace("_", "-")
-        if "row-major" in layout:
-            fields["stress.layout"] = "row_major_3x3"
-        elif "fortran" in layout or "column-major" in layout:
-            fields["stress.layout"] = "extxyz_3x3_fortran"
-        elif "voigt" in layout or layout in ("six", "6"):
-            fields["stress.layout"] = "voigt_6"
-        else:
-            raise ValueError(f"unsupported stress.layout: {layout!r}")
+        layout = layout_name(stress["layout"])
+        if layout is None:
+            raise ValueError(f"unsupported stress.layout: {stress['layout']!r}")
+        fields["stress.layout"] = layout
+    force = declared.get("force", {})
+    if "file atom order" in str(force.get("components", "")).lower():
+        fields["force.atom_order"] = "stored_atom_rows"
     shear = stress.get("shear_factor", stress.get("shear"))
     if shear is not None:
         factors = {"1": 1, "1.0": 1, "tensor": 1, "tensor components": 1,
@@ -144,9 +141,10 @@ def canonical_fields(declared):
     convention = cell.get("handedness", cell.get("convention"))
     if convention is not None:
         match = re.search(r"\b(right|left)\b", str(convention).lower().replace("_", "-"))
-        if not match:
-            raise ValueError(f"unsupported cell handedness: {convention!r}")
-        fields["cell.handedness"] = match.group(1)
+        if match:
+            fields["cell.handedness"] = match.group(1)
+        elif str(convention).strip().lower() not in ("row-vector", "row vector"):
+            raise ValueError(f"unsupported cell convention: {convention!r}")
     return fields
 
 
@@ -182,8 +180,7 @@ def manifest_declaration(path, manifest, data):
     if "stress" in units:
         description = str(units["stress"])
         if description.startswith("ASE extxyz stress units; expected "):
-            declared["stress"] = {"unit": description.split("expected ", 1)[1],
-                                  "sign": "tensile-positive", "layout": "extxyz_3x3_fortran", "shear": 1}
+            declared["stress"] = {"unit": description.split("expected ", 1)[1], "sign": "tensile-positive"}
         else:
             declared["stress"] = {"unit": description}
     record = declaration_record(path, data, {
@@ -201,9 +198,9 @@ def manifest_declaration(path, manifest, data):
             raise ValueError(f"{path}: attached declaration is bound to a different source SHA-256")
         for field, value in attached["declared_fields"].items():
             previous = record["declared_fields"].get(field)
-            transpose = (field == "stress.layout" and previous in ("row_major_3x3", "extxyz_3x3_fortran")
-                         and value in ("row_major_3x3", "extxyz_3x3_fortran"))
-            if previous is not None and previous != value and not transpose:
+            if field == "stress.layout" and layout_name(value) is not None:
+                value = layout_name(value)
+            if previous is not None and previous != value:
                 raise ValueError(f"{path}: units conflict with attached declaration for {field}")
             record["declared_fields"][field] = value
         record["attached_declaration_id"] = attached.get("declaration_id")
@@ -319,15 +316,19 @@ def force_report(raw, atoms, key, issues):
     report["magnitudes"] = stats(np.linalg.norm(values, axis=1))
     loaded = ase_array(atoms, key)
     report["ase_forces_match_rows"] = loaded is not None and same(values, loaded)
-    if key == "forces" and loaded is not None and np.shape(loaded) == values.shape:
-        report["ase_peak_norm_eV_per_A"] = float(np.linalg.norm(loaded, axis=1).max())
     if not report["ase_forces_match_rows"]:
         issues.append("ASE force array differs from the stored rows or is unavailable")
-    identity_keys = [k for k in ("id", "ids", "atom_id", "atom_ids", "index", "indices", "tags", "magmoms") if k in raw]
+    id_aliases = ("id", "ids", "atom_id", "atom_ids", "index", "indices")
+    identity_keys = [k for k in (*id_aliases, "tags", "magmoms") if k in raw]
     excluded = {*FORCE_KEYS, "force_id", "force_ids", "species", "element", "Z", "numbers", "pos", "positions"}
-    identity_keys.extend(k for k in raw if k not in excluded and k not in identity_keys)
-    id_key = next((k for k in identity_keys if len(np.unique(raw[k], axis=0)) == len(values)),
-                  next(iter(identity_keys), None))
+    identity_keys.extend(k for k in raw if k not in excluded and k not in identity_keys and not k.startswith("force_"))
+    # A marker attached separately to the force rows can test the assignment.
+    # Readback of one marker alone can only test the reader's row order.
+    pair = next(((k, "force_" + k) for k in identity_keys if "force_" + k in raw), None)
+    if pair is None and first_key(raw, id_aliases) and first_key(raw, ("force_id", "force_ids")):
+        pair = first_key(raw, id_aliases), first_key(raw, ("force_id", "force_ids"))
+    id_key = pair[0] if pair else next((k for k in identity_keys if len(np.unique(raw[k], axis=0)) == len(values)),
+                                       next(iter(identity_keys), None))
     report["identity_property"] = id_key
     if id_key is None:
         report["identity_limit"] = "No stored per-atom identity property"
@@ -339,17 +340,20 @@ def force_report(raw, atoms, key, issues):
     if not report["ase_identity_matches_rows"]:
         issues.append(f"Stored {id_key} differs from ASE atom rows or is unavailable")
         return report
+    if pair:
+        force_ids = pair[1]
+        force_reader_ids = ase_array(atoms, force_ids)
+        if not same(raw[force_ids], ids) or force_reader_ids is None or not same(raw[force_ids], force_reader_ids):
+            report["independent_ids_match"] = False
+            issues.append(f"Independent {force_ids} disagrees with {id_key} or ASE readback")
+            return report
     if report["distinct_identity_rows"] != len(values):
         report["identity_limit"] = f"Repeated {id_key} values cannot verify the upstream ordering"
         return report
-    force_ids = first_key(raw, ("force_id", "force_ids"))
-    if force_ids is not None and id_key in ("id", "ids", "atom_id", "atom_ids", "index", "indices"):
-        force_reader_ids = ase_array(atoms, force_ids)
-        if not same(raw[force_ids], ids) or force_reader_ids is None or not same(raw[force_ids], force_reader_ids):
-            issues.append(f"Independent {force_ids} disagrees with {id_key} or ASE readback")
-            return report
-        report["upstream_atom_assignment"] = f"stored {force_ids} agrees row-by-row with unique {id_key}"
-    if report["ase_forces_match_rows"]:
+    if pair:
+        report["independent_ids_match"] = True
+        report["upstream_atom_assignment"] = f"stored {pair[1]} agrees row-by-row with unique {id_key}"
+    if report.get("independent_ids_match") and report["ase_forces_match_rows"]:
         report["atom_order"] = "stored_atom_rows"
     return report
 
@@ -429,10 +433,9 @@ def stress_report(meta, atoms, key, issues):
     result["symmetric"] = same(matrix, matrix.T)
     if not result["symmetric"]:
         issues.append("Stored nine-component stress is asymmetric before ASE reduction")
-    result["order"] = (tensor_order if result.get("declared_tensor_matches_extxyz")
-                       else None if tensor_order else "extxyz_3x3_fortran")
-    result["tensor_order_evidence"] = ("source header compared with extxyz layout" if tensor_order
-                                       else "implicit extxyz 3x3 Fortran layout")
+    result["order"] = tensor_order if result.get("declared_tensor_matches_extxyz") else None
+    result["reader_layout"] = "extxyz_3x3_fortran"
+    result["tensor_order_evidence"] = "ASE uses Fortran layout; serialized transpose is unobservable on symmetric tensors"
     packed = np.array([matrix[INDICES[axis]] for axis in VOIGT])
     if key == "stress":
         try:
@@ -442,9 +445,6 @@ def stress_report(meta, atoms, key, issues):
         result["ase_voigt_matches_stored_tensor"] = ase_stress is not None and same(packed, ase_stress)
         if ase_stress is not None and np.shape(ase_stress) == (6,):
             result["ase_voigt_max_abs_error"] = float(np.max(np.abs(packed - ase_stress)))
-            result["ase_shear_max_abs_error_by_factor"] = {
-                str(factor): float(np.max(np.abs(factor * packed[3:] - ase_stress[3:])))
-                for factor in (1, 2)}
         if not result["ase_voigt_matches_stored_tensor"]:
             issues.append("ASE six-component stress differs from the raw matrix in xx yy zz yz xz xy order")
     else:
@@ -491,28 +491,24 @@ def stress_report(meta, atoms, key, issues):
             matches.append(factor)
     result["six_vs_matrix_max_abs_error_by_shear_factor"] = errors
     result["six_order_tested"] = candidate_order
-    if not matches or (declared_factor is not None and declared_factor not in matches):
-        issues.append("Independent six-vector conflicts with tensor, declared order or shear factor")
-    elif len(matches) == 1 or declared_factor is not None:
-        result["shear_factor"] = declared_factor or matches[0]
-        if order is None:
-            # Equal components make permutation tests observationally indistinguishable.
-            candidate = expected.copy()
-            candidate[shear] *= result["shear_factor"]
-            unique = all(not np.isclose(x, y, rtol=1e-8, atol=1e-10)
-                         for x, y in itertools.combinations(candidate, 2))
-            if not unique:
-                issues.append("Independent six-vector cannot distinguish all axis permutations")
-            else:
-                result["verified_six_order"] = candidate_order
-        else:
-            result["verified_six_order"] = order
+    result["matching_shear_factors"] = matches
+    if matches:
+        # Distinguish the six unique tensor axes, never the serialized members
+        # of a symmetric off-diagonal pair.
+        distinct = all(not math.isclose(x, y, rel_tol=1e-8, abs_tol=1e-10)
+                       for x, y in itertools.combinations(observed, 2))
+        result["distinguishable_six_axes"] = distinct
+        if distinct or order:
+            result["verified_six_order"] = candidate_order
+        result["shear_factor"] = matches[0] if len(matches) == 1 else declared_factor
+        if declared_factor is not None and declared_factor not in matches:
+            issues.append("Independent six-vector disagrees with the declared shear factor")
     else:
-        issues.append("Independent six-vector does not distinguish shear factor one from two")
+        issues.append("Independent six-vector disagrees with the stored tensor and named order")
     return result, matrix
 
 
-def inspect_frame(index, n, header, rows, known_li=False, declared_fields=None):
+def inspect_frame(index, n, header, rows, declared_fields=None):
     raw_meta = header_fields(header)
     declared_fields = declared_fields or {}
     meta, conflicts = effective_header(raw_meta, declared_fields)
@@ -605,12 +601,9 @@ def inspect_frame(index, n, header, rows, known_li=False, declared_fields=None):
         limits = np.array(re.split(r"[\s,]+", meta["energy_per_atom_range_eV"].strip()), dtype=float)
         if limits.size == 2 and np.isfinite(limits).all() and limits[0] <= limits[1]:
             bounds = limits.tolist()
-            range_source = "energy_per_atom_range_eV header"
+            range_source = meta.get("energy_per_atom_range_source")
         else:
             issues.append("Invalid declared energy_per_atom_range_eV interval")
-    elif known_li and set(species) == {"Li"}:
-        bounds = list(LI_RANGE)
-        range_source = "SHA-256-identified Li family, docs/CAPACITY_V066.md including reference rounding"
     sanity = {"range_eV_per_atom": bounds, "source": range_source,
               "basis": "declared energy unit" if energy_unit else "conditional eV hypothesis"}
     if bounds is not None and energy is not None:
@@ -619,11 +612,11 @@ def inspect_frame(index, n, header, rows, known_li=False, declared_fields=None):
         total_ok = lo <= energy * scale / n <= hi
         per_atom_ok = lo <= energy * scale <= hi
         sanity.update(raw_as_total_in_range=total_ok, raw_as_per_atom_in_range=per_atom_ok)
-        if normalization is not None and total_ok != per_atom_ok and not (
+        if range_source and normalization is not None and total_ok != per_atom_ok and not (
                 total_ok if normalization == "total" else per_atom_ok):
             issues.append("Energy normalization disagrees with applicable per-atom sanity interval")
             basis = "conflicting key/declaration and magnitude evidence"
-        elif (energy_key == "energy" and total_ok and not per_atom_ok and normalization is None
+        elif (range_source and energy_key == "energy" and total_ok and not per_atom_ok and normalization is None
               and "energy_normalization" not in meta):
             normalization = "total"
             basis = "ASE total-energy key plus magnitude check against " + range_source
@@ -662,9 +655,12 @@ def inspect_frame(index, n, header, rows, known_li=False, declared_fields=None):
     declarations = {k: v for k, v in raw_meta.items() if "unit" in k or k in
                     ("stress_sign", "stress_shear_factor", "voigt_shear_factor", "stress_order",
                      "stress_voigt_order", "stress_tensor_order", "voigt_order", "energy_normalization",
-                     "energy_per_atom_range_eV", "cell_handedness", "stress_layout")}
+                     "energy_per_atom_range_eV", "energy_per_atom_range_source", "cell_handedness", "stress_layout")}
     for field, key in (("cell.handedness", "cell_handedness"), ("stress.layout", "stress_layout")):
-        if field in declared_fields and key in raw_meta and raw_meta[key] != declared_fields[field]:
+        header_value = raw_meta.get(key)
+        if field == "stress.layout" and key in raw_meta:
+            header_value = layout_name(header_value) or header_value
+        if field in declared_fields and key in raw_meta and header_value != declared_fields[field]:
             conflicts[field] = raw_meta[key]
     record = {"index": index, "atom_count": n, "composition": composition, "cell": geometries,
               "header_declarations": declarations, "header_conflicts": conflicts,
@@ -680,17 +676,25 @@ def inspect_frame(index, n, header, rows, known_li=False, declared_fields=None):
     return record, regression
 
 
-def convention_parts(convention):
-    if convention == "unrecognized":
-        return None, None
-    sign = "compressive_positive" if convention.startswith("compressive") else "tensile_positive"
-    unit = {"GPa": "GPa", "kBar": "kBar"}.get(convention.rsplit("_", 1)[-1], "eV/A^3")
-    return unit, sign
+# Boundaries are halfway between neighbouring candidate scales in log space.
+# Mirror the edge half-gaps about the two end candidates. A tie casts no vote.
+UNIT_BOUNDARIES = (1 / math.sqrt(GPA), math.sqrt(GPA), math.sqrt(GPA * (10 * GPA)), 10 * GPA * math.sqrt(10))
+
+
+def unit_discriminator(slope):
+    """Classify the magnitude of the raw trace/dE/dV slope by physical unit."""
+    if slope is None or not math.isfinite(slope):
+        return None
+    magnitude = abs(slope)
+    for lower, upper, unit in zip(UNIT_BOUNDARIES, UNIT_BOUNDARIES[1:], ("eV/A^3", "GPa", "kBar")):
+        if lower < magnitude < upper:
+            return unit
+    return None
 
 
 MIN_VOTE_FRAMES = 30
 MIN_VOLUME_SPAN = 0.01
-MIN_ABS_CORRELATION = 0.8
+MIN_ABS_CORRELATION = LABEL_GATE_MIN_ABS_CORRELATION
 
 
 def unanimous(values):
@@ -707,7 +711,7 @@ def fit_or_reason(samples):
 
 
 def slope_unit(slope, is_virial):
-    unit = convention_parts(classify(slope))[0]
+    unit = unit_discriminator(slope)
     return ("eV" if unit == "eV/A^3" else None) if is_virial else unit
 
 
@@ -719,7 +723,7 @@ def alternate_energy_units(records, k, is_virial, stress_unit, normalization):
         return []
     bounded = [(f["energy"]["raw"] / (f["atom_count"] if normalization == "total" else 1),
                 f["energy"]["sanity"]["range_eV_per_atom"]) for f in records
-               if f["energy"]["raw"] is not None and f["energy"]["sanity"].get("range_eV_per_atom")]
+               if f["energy"]["raw"] is not None and f["energy"]["sanity"].get("source") and f["energy"]["sanity"].get("range_eV_per_atom")]
     if not bounded or all(lo <= e * scales[declared] <= hi for e, (lo, hi) in bounded):
         return []
     supported = []
@@ -741,7 +745,7 @@ def group_report(composition, records, samples):
     vk = virial.get("slope_trace_over_dEdV")
     vr = virial.get("correlation")
     virial_matches = (vk is not None and math.isfinite(vr) and abs(vr) >= MIN_ABS_CORRELATION and
-                      vr * vk > 0 and convention_parts(classify(vk))[0] == "eV/A^3")
+                      vr * vk > 0 and unit_discriminator(vk) == "eV/A^3")
     is_virial = all(f["stress"]["key"] == "virial" for f in records)
     tested = virial if is_virial else fit
     k = tested.get("slope_trace_over_dEdV")
@@ -752,19 +756,19 @@ def group_report(composition, records, samples):
     if span is None or span < MIN_VOLUME_SPAN:
         abstain.append("relative volume span below 1%")
     if r is None or not math.isfinite(r) or abs(r) < MIN_ABS_CORRELATION:
-        abstain.append("absolute fit correlation below 0.8 or unavailable")
+        abstain.append(f"absolute fit correlation below {MIN_ABS_CORRELATION:g} or unavailable")
     if failure:
         abstain.append(failure)
     energy_known = all(f["energy"]["unit"] and f["energy"]["normalization"] for f in records)
     length_known = all(f["cell"]["length_unit"] == "A" and "cell.unit" not in f.get("header_conflicts", {})
                        for f in records)
     calibrated = energy_known and length_known
-    hypothesis = classify(k) if k is not None else "unrecognized"
-    unit, sign = convention_parts(hypothesis)
+    unit = unit_discriminator(k)
     if k is not None and r is not None and math.isfinite(r) and k*r > 0:
         sign = "tensile_positive" if k > 0 else "compressive_positive"
     else:
         sign = None
+    hypothesis = sign + "_" + unit if unit and sign else "unrecognized"
     if is_virial:
         unit = "eV" if virial_matches else None
         hypothesis = sign + "_virial_eV" if unit and sign else "unrecognized"
@@ -773,18 +777,25 @@ def group_report(composition, records, samples):
     declared_unit = unanimous([f["stress"]["declared_unit"] for f in records])
     declared_sign = unanimous([f["stress"]["declared_sign"] for f in records])
     votes = {}
+    on_boundary = k is not None and abs(k) in UNIT_BOUNDARIES
     if not abstain and calibrated:
-        votes = {"stress.unit": unit, "stress.sign": sign}
+        votes["stress.sign"] = sign
+        if not on_boundary:
+            votes["stress.unit"] = unit
     bad = [name for name, claim in (("stress.unit", declared_unit), ("stress.sign", declared_sign))
            if name in votes and (votes[name] is None or (claim is not None and votes[name] != claim))]
     if abstain:
         vote = "abstain"
     elif bad:
         vote = "contradict"
-    elif not calibrated or declared_unit is None or declared_sign is None:
+    elif not calibrated or declared_unit is None or declared_sign is None or on_boundary:
         vote = "conditional"
     else:
         vote = "agree"
+    expected = {"eV/A^3": 1., "GPa": GPA, "kBar": 10*GPA, "eV": 1. if is_virial else None}.get(declared_unit)
+    if expected is not None and declared_sign == "compressive_positive":
+        expected = -expected
+    ratio = k / expected if k is not None and expected and declared_sign else None
     report = {
         "composition": dict(composition), "frames": len(records), "frames_used": len(samples),
         **fit, "slope_trace_over_dEdV": fit.get("slope_trace_over_dEdV"), "correlation": fit.get("correlation"),
@@ -798,17 +809,33 @@ def group_report(composition, records, samples):
         "volume_basis": "abs(det(row-vector cell)) in A^3" if length_known else "conditional angstrom hypothesis",
         "virial_hypothesis": {"slope": vk, "correlation": vr, "compatible": virial_matches, "failure": virial_failure},
         "vote_slope": k, "vote_correlation": r,
+        "unit_discriminator": {"raw_slope_magnitude": abs(k) if k is not None else None,
+                               "geometric_boundaries": list(UNIT_BOUNDARIES), "candidate": unit},
+        "eos_consistency": {"expected_slope": expected if declared_sign else None, "slope_over_expected": ratio,
+                            "relative_deviation": ratio - 1 if ratio is not None else None,
+                            "estimator_limit": "The quadratic E(V) fit across a volume range estimates derivatives. "
+                                               "Its slope can be biased by anharmonicity and structural changes; "
+                                               "unit discrimination does not validate local dE/dV."},
     }
     # For exact composition N is fixed: changing total to per-atom multiplies
     # E and its derivative by N. Compare both slope magnitudes with the same
     # declared stress scale; the energy zero cancels from this check.
     normalization = unanimous([f["energy"]["normalization"] for f in records])
-    if not abstain and calibrated and normalization and declared_unit and k is not None:
+    if not abstain and calibrated and normalization and declared_unit and k is not None and not on_boundary:
         n = sum(dict(composition).values())
         alt_k = k / n if normalization == "total" else k * n
         alt_unit = slope_unit(alt_k, is_virial)
         report.update(tested_normalization=normalization, alternate_normalization_slope=alt_k)
-        if (unit == declared_unit) != (alt_unit == declared_unit):
+        declared_energy_unit = unanimous([f["energy"]["unit"] for f in records])
+        scales = dict(ENERGY_UNITS.values())
+        if declared_energy_unit in scales:
+            trial_slopes = {candidate: k * scales[declared_energy_unit] / scale for candidate, scale in scales.items()}
+            report["slopes_by_energy_unit_at_tested_normalization"] = trial_slopes
+            matches = [candidate for candidate, slope in trial_slopes.items()
+                       if slope_unit(slope, is_virial) == declared_unit]
+            if matches == [declared_energy_unit]:
+                votes["energy.unit"] = declared_energy_unit
+        if abs(alt_k) not in UNIT_BOUNDARIES and (unit == declared_unit) != (alt_unit == declared_unit):
             votes["energy.normalization"] = (normalization if unit == declared_unit else
                                              "per_atom" if normalization == "total" else "total")
             if votes["energy.normalization"] != normalization:
@@ -816,7 +843,7 @@ def group_report(composition, records, samples):
                 report["issues"].append("Alternate energy normalization matches the declared stress scale")
                 key = "raw_as_total_in_range" if normalization == "total" else "raw_as_per_atom_in_range"
                 other = "raw_as_per_atom_in_range" if normalization == "total" else "raw_as_total_in_range"
-                bounded = [f["energy"]["sanity"] for f in records if key in f["energy"]["sanity"]]
+                bounded = [f["energy"]["sanity"] for f in records if key in f["energy"]["sanity"] and f["energy"]["sanity"]["source"]]
                 if bounded and all(s[other] for s in bounded) and any(not s[key] for s in bounded):
                     votes.pop("stress.unit", None)
                     report["unit"] = None
@@ -854,16 +881,17 @@ def field_claims(result):
     for frame in frames:
         stress = frame["stress"]
         if "stress_layout" in frame["header_declarations"]:
-            orders.append(frame["header_declarations"]["stress_layout"])
+            declared = frame["header_declarations"]["stress_layout"]
+            orders.append(layout_name(declared) or declared)
         elif stress.get("declared_tensor_order"):
-            orders.append(stress["declared_tensor_order"])
-        elif stress.get("stored_count") == 9 and stress.get("key") in ("stress", "virial"):
-            orders.append("extxyz_3x3_fortran")
-        elif stress.get("declared_voigt_order"):
+            orders.append("symmetric_3x3")
+        elif stress.get("stored_count") == 6 and stress.get("declared_voigt_order"):
             orders.append(stress["declared_voigt_order"])
         else:
             orders.append(None)
     claims["stress.layout"] = unanimous(orders)
+    claims["force.atom_order"] = "stored_atom_rows" if any(
+        f["forces"].get("independent_ids_match") is not None for f in frames) else None
     claims["cell.handedness"] = unanimous([f["header_declarations"].get("cell_handedness") for f in frames])
     claims.update(result.get("declared_fields", {}))
     return claims
@@ -908,7 +936,7 @@ def measure_fields(result):
     energies = [f["energy"] for f in frames]
     finite_energy = sum(e["raw"] is not None and math.isfinite(e["raw"]) for e in energies)
     total_claim = claims["energy.normalization"]
-    ranges = [e["sanity"] for e in energies if "raw_as_total_in_range" in e["sanity"]]
+    ranges = [e["sanity"] for e in energies if "raw_as_total_in_range" in e["sanity"] and e["sanity"]["source"]]
     test_key = {"total": "raw_as_total_in_range", "per_atom": "raw_as_per_atom_in_range"}.get(total_claim)
     alternate_key = ("raw_as_per_atom_in_range" if test_key == "raw_as_total_in_range" else "raw_as_total_in_range")
     range_fail = sum(not r[test_key] and r[alternate_key] for r in ranges) if test_key else 0
@@ -932,21 +960,22 @@ def measure_fields(result):
         reason="E/N magnitude or competing total and per-atom slopes corroborate the normalization")
     # Dimensional closure constrains a ratio; it does not independently set
     # energy and pressure scales in a file without an absolute declaration.
-    corroborating = sum(g["votes"].get("stress.unit") == claims["stress.unit"] for g in groups
-                        if claims["stress.unit"] is not None and "stress.unit" in g["votes"])
+    corroborating = [g for g in groups if claims["energy.unit"] is not None
+                     and g["votes"].get("energy.unit") == claims["energy.unit"]]
     corrected_norm = sum("corrected_normalization_hypothesis" in g for g in groups)
     alternatives = [g["corrected_energy_unit_hypothesis"] for g in groups if "corrected_energy_unit_hypothesis" in g]
-    compatible_range = any(r.get(test_key, False) for r in ranges)
     outcomes["energy.unit"] = verdict(
-        claims["energy.unit"], dict(energy_measure, compatible_stress_scale_votes=corroborating,
+        claims["energy.unit"], dict(energy_measure, compatible_stress_scale_votes=len(corroborating),
+                                   curvature_evidence=[{"composition": g["composition"], "slope": g["vote_slope"],
+                                       "alternate_normalization_slope": g["alternate_normalization_slope"]}
+                                       for g in corroborating],
                                    corroborating_corrected_normalization_groups=corrected_norm,
                                    alternate_unit_measurements=alternatives),
         contradiction="An eligible EOS slope and an independent energy interval uniquely corroborate a different energy unit"
         if alternatives else None,
-        insufficient="Finite energy plus an applicable reference interval or calibrated E(V) scale is required"
-        if not count or finite_energy != count or not (compatible_range and not range_fail or corroborating
-                                                       or corrected_norm) else None,
-        reason="Finite energies agree in scale with the per-atom reference or the hydrostatic energy derivative")
+        insufficient="No eligible hydrostatic curvature measurement distinguishes the declared energy scale"
+        if not count or finite_energy != count or not (corroborating or corrected_norm) else None,
+        reason="Relative to the declared stress and length units, an eligible E(V) slope identifies the energy scale.")
     for key in ("energy.normalization", "energy.unit"):
         outcomes[key]["allow_source_votes"] = (outcomes[key]["status"] == "insufficient" and count > 0
             and finite_energy == count and not range_fail and not any(g["eligible"] for g in groups))
@@ -955,52 +984,31 @@ def measure_fields(result):
     peaks = finite_extent(frames, "forces", "magnitudes", "max")
     shapes = sum(f["forces"].get("shape") == [f["atom_count"], 3] for f in frames)
     reader = sum(f.get("ase_forces_match_rows") is True for f in forces)
-    bad_order = sum(f.get("ase_identity_matches_rows") is False or
-                    any("disagrees with" in text and "Independent" in text and "vector" not in text
-                        for text in row["issues"]) for f, row in zip(forces, frames))
+    bad_order = sum(f.get("ase_identity_matches_rows") is False or f.get("independent_ids_match") is False
+                    for f in forces)
     force_factor = dict(FORCE_UNITS.values()).get(claims["force.unit"])
-    loader_peaks = [f.get("ase_peak_norm_eV_per_A") for f in forces]
-    errors = []
-    agreeing_peak_count = 0
-    header_unit_matches = 0
-    for frame, peak in zip(frames, loader_peaks):
-        stored = frame["forces"].get("magnitudes", {}).get("max")
-        if stored is not None and peak is not None and force_factor is not None and math.isfinite(peak):
-            errors.append(abs(stored * force_factor - peak))
-            agreeing_peak_count += math.isclose(stored * force_factor, peak, rel_tol=1e-8, abs_tol=1e-10)
-        units = [FORCE_UNITS.get(unit_name(frame["header_declarations"][key])) for key in
-                 ("force_unit", "force_units", "forces_unit", "forces_units") if key in frame["header_declarations"]]
-        header_unit_matches += bool(units) and all(u is not None and u[0] == claims["force.unit"] for u in units)
-    header_corroborates = (count > 0 and header_unit_matches == count and
-                           result.get("declared_fields", {}).get("force.unit") == claims["force.unit"])
-    standard_ase_scale = (count > 0 and claims["force.unit"] == "eV/A" and agreeing_peak_count == count
-                          and all(f["key"] == "forces" for f in forces))
     force_evidence = {"shape_N_by_3_frames": shapes, "finite_magnitude_frames": len(peaks),
-                      "reader_agrees_frames": reader, "identity_mismatch_frames": bad_order,
-                      "max_norm_raw": max(peaks, default=None), "max_norm_eV_per_A":
-                      max(peaks) * force_factor if peaks and force_factor is not None else None,
-                      "ase_peak_norm_eV_per_A": stats([p for p in loader_peaks if p is not None]),
-                      "max_converted_peak_discrepancy_vs_ase_eV_per_A": max(errors, default=None),
-                      "ase_scale_agrees_frames": agreeing_peak_count, "matching_explicit_header_frames": header_unit_matches,
-                      "upstream_assignment_unverifiable_frames":
-                      sum("not verifiable" in str(f.get("upstream_atom_assignment", "")) for f in forces)}
-    length_known = all(f["cell"]["length_unit"] == "A" and "cell.unit" not in f.get("header_conflicts", {})
-                       for f in frames)
-    force_scale_checked = (len(peaks) == count and any(peaks) and reader == count and
-                           length_known and force_factor is not None and (standard_ase_scale or header_corroborates))
-    valid_dimensions = outcomes["energy.unit"]["status"] == "resolved"
+                      "reader_agrees_frames": reader, "max_norm_raw": max(peaks, default=None),
+                      "max_norm_eV_per_A_under_declaration":
+                          max(peaks) * force_factor if peaks and force_factor is not None else None}
     outcomes["force.unit"] = verdict(
         claims["force.unit"], force_evidence,
-        contradiction="Force rows, identifiers or tensor shape disagree" if bad_order or shapes < count or
-        any(f.get("ase_forces_match_rows") is False for f in forces) else None,
-        insufficient="Need finite nonzero force scale, established dimensions and either agreement with ASE's native "
-                     "eV/A scale or a separately matching source and stored unit declaration"
-        if not valid_dimensions or not force_scale_checked else None,
-        reason=("Standard force components and converted peaks agree with ASE's native eV/A representation."
-                if standard_ase_scale else "Source declaration and independently stored header agree on the conversion; "
-                "ASE row readback retains source numbers.") + " Absolute upstream calibration is not observable.")
-    outcomes["force.unit"]["allow_source_votes"] = (force_scale_checked and
-        outcomes["energy.unit"].get("allow_source_votes", False) and outcomes["force.unit"]["status"] == "insufficient")
+        insufficient="Finite Nx3 force vectors and matching ASE rows are required"
+        if not count or shapes != count or len(peaks) != count or reader != count else None,
+        reason="Stored and ASE force magnitudes come from the same numbers. The absolute unit has no independent calibration.")
+    if outcomes["force.unit"]["status"] == "resolved":
+        outcomes["force.unit"]["status"] = "declaration_only"
+
+    paired_ids = sum(f.get("independent_ids_match") is True for f in forces)
+    order = {"declared": claims["force.atom_order"], "measured": {"frames": count, "reader_agrees_frames": reader,
+             "matching_independent_id_frames": paired_ids, "identity_mismatch_frames": bad_order}}
+    if bad_order or any(f.get("ase_forces_match_rows") is False for f in forces):
+        order.update(status="contradicted", reason="Stored atom/force identifiers or ASE force rows disagree")
+    elif count and paired_ids == count and reader == count:
+        order.update(status="resolved", reason="Independent force identifiers match unique atom identifiers in every row")
+    else:
+        order.update(status="unverifiable", reason="Force readback and atom properties alone cannot identify the upstream force assignment")
+    outcomes["force.atom_order"] = order
 
     matrices = [f["stress"] for f in frames]
     widths = Counter(s.get("stored_count", 0) for s in matrices)
@@ -1010,11 +1018,11 @@ def measure_fields(result):
     bad_layout = any(s.get("declared_tensor_matches_extxyz") is False for s in matrices)
     layout = claims["stress.layout"]
     width = 6 if (isinstance(layout, list) and len(layout) == 6) or "voigt" in str(layout).lower() else 9
-    supported_layout = (layout in ("row_major_3x3", "extxyz_3x3_fortran", "voigt_6")
+    supported_layout = (layout in ("symmetric_3x3", "voigt_6")
                         or isinstance(layout, list) and len(layout) in (6, 9))
     paired = [s for s in matrices if s.get("six_key")]
-    bad_pairs = sum(s.get("ase_auxiliary_six_matches") is False or s.get("verified_six_order") is None for s in paired)
-    pair_orders = [s.get("verified_six_order") for s in paired]
+    bad_pairs = sum(s.get("ase_auxiliary_six_matches") is False or not s.get("matching_shear_factors") for s in paired)
+    pair_orders = [s["verified_six_order"] for s in paired if s.get("verified_six_order")]
     bad_layout = bad_layout or bool(pair_orders and not unanimous(pair_orders)) or bad_pairs > 0
     outcomes["stress.layout"] = verdict(
         layout, {"stored_widths": dict(widths), "symmetric_matrices": sum(s.get("symmetric") is True for s in matrices),
@@ -1026,25 +1034,25 @@ def measure_fields(result):
         if nonsymmetric or bad_layout or (layout is not None and any(w != width for w in widths)) else None,
         insufficient="Explicit layout or raw-to-ASE tensor comparison unavailable"
         if not supported_layout or not count or readback != count else None,
-        reason="Stored components reproduce ASE packing; transpose direction is indistinguishable on symmetric tensors")
+        reason="The separate named six-vector agrees with the observable symmetric tensor components. "
+               "Serialization transpose is unobservable.")
+    layout_verdict = outcomes["stress.layout"]
+    if layout_verdict["status"] == "resolved" and (len(paired) != count or
+            not any(s.get("distinguishable_six_axes") for s in paired)):
+        layout_verdict.update(status="declaration_only",
+                              reason="Symmetry and raw/ASE agreement are representation checks; no independent "
+                                     "axis-distinguishing six-vector corroborates every stored layout.")
     factor = claims["stress.shear_factor"]
     shear_errors = {"1": [], "2": []}
     compared, disagrees, discernible = 0, 0, 0
-    for s in matrices:
-        # Prefer a separately stored six-vector; ASE packing of the nine-entry
-        # tensor provides a loader-level comparison when it is the only vector.
-        errors = s.get("six_vs_matrix_max_abs_error_by_shear_factor") if s.get("six_key") else s.get(
-            "ase_shear_max_abs_error_by_factor")
+    for s in paired:
+        errors = s.get("six_vs_matrix_max_abs_error_by_shear_factor")
         if not errors or factor is None or str(factor) not in errors:
             continue
         compared += 1
         for hypothesis in shear_errors:
             shear_errors[hypothesis].append(errors[hypothesis])
-        if s.get("six_key"):
-            matches = s.get("shear_factor") == factor
-        else:
-            magnitude = max(abs(s.get("offdiagonal_components", {}).get(k, 0)) for k in ("min", "max"))
-            matches = errors[str(factor)] <= 1e-10 + 1e-8 * magnitude
+        matches = factor in s.get("matching_shear_factors", [])
         other = "2" if factor == 1 else "1"
         if matches and errors[other] > errors[str(factor)] + 1e-10:
             discernible += 1
@@ -1054,22 +1062,25 @@ def measure_fields(result):
                  "disagreeing_frames": disagrees, "independent_six_vectors": len(paired),
                  "max_abs_error_by_factor": {k: max(errs, default=None) for k, errs in shear_errors.items()}},
         contradiction="Declared shear factor conflicts with a measured packed shear" if disagrees else None,
-        insufficient="Need distinguishable nonzero shear and a packed-vector comparison" if not discernible or compared != count else None,
-        reason="Shear components agree at the declared factor. ASE-only comparisons verify packing, not upstream physics.")
+        insufficient="Independent six-vector was present but could not be compared" if len(paired) != compared else None,
+        reason="The independently stored six-vector corroborates the shear factor relative to the raw matrix.")
+    shear_verdict = outcomes["stress.shear_factor"]
+    if shear_verdict["status"] == "resolved" and (not discernible or compared < count):
+        shear_verdict.update(status="declaration_only", reason="A distinguishable independent six-vector is absent. "
+                             "ASE packs the same stored components and cannot test their physical shear scale.")
 
     determinants = [f["cell"]["determinant"] for f in frames if f["cell"]["determinant"] is not None]
     handed = claims["cell.handedness"]
     direct = unanimous([f["cell"]["handedness"] for f in frames])
     basis = "explicit cell convention"
-    if handed is None and direct in ("right", "left"):
-        handed = direct
-        basis = "ordered Lattice vectors"
+    if handed is None:
+        basis = "signed determinant of ordered Lattice vectors"
     ase_determinants = [f["cell"].get("ase_determinant") for f in frames]
     verified = sum(ase_det is not None and f["cell"]["determinant"] is not None and
                    math.isclose(ase_det, f["cell"]["determinant"], rel_tol=1e-8, abs_tol=1e-10)
                    and (ase_det > 0) == (f["cell"]["determinant"] > 0)
                    for f, ase_det in zip(frames, ase_determinants))
-    cell_evidence = {"determinant": stats(determinants), "positive": sum(v > 0 for v in determinants),
+    cell_evidence = {"handedness": direct, "determinant": stats(determinants), "positive": sum(v > 0 for v in determinants),
                      "negative": sum(v < 0 for v in determinants), "zero": sum(v == 0 for v in determinants),
                      "ase_determinants": stats([v for v in ase_determinants if v is not None]),
                      "ase_determinant_matches": verified}
@@ -1078,6 +1089,8 @@ def measure_fields(result):
                            insufficient="Need finite nonsingular cell and agreeing ASE determinants" if not count or
                            verified < count or cell_evidence["zero"] else None,
                            reason="Signed row-cell and ASE readback determinants agree with declared handedness")
+    if handed is None and direct in ("right", "left") and verified == count and not cell_evidence["zero"]:
+        verdict_cell.update(status="resolved", reason="Handedness is directly observable from the signed determinants")
     verdict_cell["declaration_basis"] = basis
     outcomes["cell.handedness"] = verdict_cell
     for name, section, key in (("energy.unit", "energy", "unit"), ("energy.normalization", "energy", "normalization"),
@@ -1096,12 +1109,13 @@ def measure_fields(result):
                            "The measurements below were evaluated against the explicit claim.",
                            allow_source_votes=False)
             outcome["measured"]["conflicting_declarations"] = sources
-        conflicts = [{"frame": f["index"], "header_value": f["header_conflicts"][name]}
-                     for f in frames if name in f.get("header_conflicts", {})]
+        conflicts = [str(f["header_conflicts"][name]) for f in frames if name in f.get("header_conflicts", {})]
         if conflicts:
             outcome.update(status="contradicted", reason="Stored header conflicts with source declaration",
                            allow_source_votes=False)
-            outcome["measured"]["conflicting_headers"] = conflicts
+            counts = Counter(conflicts)
+            outcome["measured"]["conflicting_headers"] = {
+                "frames": len(conflicts), "distinct_values": len(counts), "most_common": dict(counts.most_common(8))}
     return outcomes
 
 
@@ -1109,20 +1123,20 @@ def finish_file(result):
     fields = result["field_verdicts"]
     def accepted(key):
         v = fields[key]
-        return v["declared"] if v["status"] == "resolved" else None
+        return v["declared"] if v["status"] in ("resolved", "declaration_only") else None
 
     frames = result["frames"]
     energy = {"key": unanimous([f["energy"]["key"] for f in frames]),
               "unit": accepted("energy.unit"), "normalization": accepted("energy.normalization")}
     energy["factor_to_eV"] = dict(ENERGY_UNITS.values()).get(energy["unit"])
     force = {"key": unanimous([f["forces"]["key"] for f in frames]), "unit": accepted("force.unit"),
-             "atom_order": "stored_atom_rows" if frames and all(
-                 f["forces"].get("ase_forces_match_rows") for f in frames) else None}
+             "unit_basis": fields["force.unit"]["status"], "atom_order": accepted("force.atom_order")}
     force["factor_to_eV_per_A"] = dict(FORCE_UNITS.values()).get(force["unit"])
     matrices = [f["stress"] for f in frames]
     stress = {"key": unanimous([s["key"] for s in matrices]), "unit": accepted("stress.unit"),
               "sign": accepted("stress.sign"), "order": accepted("stress.layout"),
-              "shear_factor": accepted("stress.shear_factor"),
+              "order_basis": fields["stress.layout"]["status"], "shear_factor": accepted("stress.shear_factor"),
+              "shear_factor_basis": fields["stress.shear_factor"]["status"],
               "voigt_order": unanimous([s.get("verified_six_order") or s.get("declared_voigt_order")
                                         for s in matrices if s.get("six_key") or s.get("stored_count") == 6])}
     scale = dict(STRESS_UNITS.values()).get(stress["unit"])
@@ -1131,17 +1145,19 @@ def finish_file(result):
     if stress["unit"] == "eV" and stress["key"] == "virial" and stress["sign"]:
         stress["conversion_to_tensile_eV_per_A3"] = ("-" if stress["sign"] == "compressive_positive" else "") + "virial / abs(det(cell_A))"
     result["conversion"] = {"energy": energy, "forces": force, "stress": stress,
-                            "cell": {"handedness": accepted("cell.handedness")}}
+                            "cell": {"handedness": fields["cell.handedness"]["measured"]["handedness"]
+                                                  if fields["cell.handedness"]["status"] == "resolved" else None}}
     issues = list(result["data_issues"])
     for name, value in fields.items():
-        if value["status"] != "resolved":
+        if value["status"] not in ("resolved", "declaration_only", "unverifiable"):
             issues.append(f"{name} {value['status']}: {value['reason']}")
     for name, source in (("energy", energy), ("force", force), ("stress", stress)):
         if source["key"] is None:
             issues.append(f"No file-wide {name} key")
     result["issues"] = issues
     if result["status"] != "error":
-        result["status"] = "unresolved" if issues else "resolved"
+        qualified = any(v["status"] in ("declaration_only", "unverifiable") for v in fields.values())
+        result["status"] = "unresolved" if issues else "declaration_only" if qualified else "resolved"
     for group in result["groups"]:
         if not group["eligible"]:
             group["inherited_claims"] = {field: fields[field]["declared"] for field in ("stress.unit", "stress.sign")}
@@ -1159,24 +1175,22 @@ def inherit_source_votes(files):
     mismatched declarations or independent contradictory measurements retain
     their own verdicts. Inherited groups remain abstentions in the vote count.
     """
-    for field in ("energy.unit", "energy.normalization", "force.unit", "stress.unit", "stress.sign"):
+    for field in ("energy.unit", "energy.normalization", "stress.unit", "stress.sign"):
         peers = [f for f in files if f["status"] != "error"]
         if any(f["field_verdicts"][field]["status"] == "contradicted" for f in peers):
             continue
         donors = [f for f in peers if f["field_verdicts"][field]["status"] == "resolved"
-                  and any(g["eligible"] and g["votes"] for g in f["groups"])]
+                  and any(field in g["votes"] for g in f["groups"])]
         for entry in peers:
             target = entry["field_verdicts"][field]
             if target["status"] != "insufficient" or not target.get("allow_source_votes"):
-                continue
-            if field == "force.unit" and entry["field_verdicts"]["energy.unit"]["status"] != "resolved":
                 continue
             if not donors or any(f["field_verdicts"][field]["declared"] != target["declared"] for f in donors):
                 continue
             target["measured"]["source_votes"] = [
                 {"sha256": donor["sha256"], "path": donor["path"], "composition": g["composition"],
                  "frames": g["frames_used"], "slope": g["vote_slope"], "correlation": g["vote_correlation"]}
-                for donor in donors for g in donor["groups"] if g["eligible"] and g["votes"]]
+                for donor in donors for g in donor["groups"] if field in g["votes"]]
             target.update(status="resolved", reason="Eligible groups in verified members of this source support the declaration")
     for entry in files:
         finish_file(entry)
@@ -1198,13 +1212,6 @@ def file_summary(result, regressions):
         "raw_energy": stats(energies), "raw_energy_divided_by_n": stats(per_atom),
         "total_energy_eV": stats([f["energy"]["total_eV"] for f in records if "total_eV" in f["energy"]]),
         "per_atom_energy_eV": stats([f["energy"]["per_atom_eV"] for f in records if "per_atom_eV" in f["energy"]])}
-    if records and all(set(f["composition"]) == {"Li"} for f in records):
-        result["summary"]["Li_sanity_reference"] = {
-            "energy_per_atom_eV_range": [-1.906, -0.241], "source": "docs/CAPACITY_V066.md, Li split",
-            "rounding_tolerance_eV": .0005, "source_family_digest_match": result["sha256"] in LI_DIGESTS,
-            "raw_divided_by_n_in_range": sum(LI_RANGE[0] <= x <= LI_RANGE[1] for x in per_atom),
-            "raw_in_range": sum(LI_RANGE[0] <= x <= LI_RANGE[1] for x in energies),
-            "scope": "comparison under eV hypothesis; range and spread alone cannot calibrate units or normalization"}
     result["field_verdicts"] = measure_fields(result)
     result["data_issues"] = list(result["issues"])
     limitations = []
@@ -1221,15 +1228,16 @@ def file_summary(result, regressions):
 
 EVIDENCE = {
     "geometry": "raw lattice rows vs ASE cell, signed determinant and absolute volume, ASE PBC flags",
-    "energy": "header key and declarations, observed raw E and E/N distributions; Li reference when applicable",
+    "energy": "raw E and E/N are descriptive. Eligible EOS curvature compares the declared and alternate normalization; "
+              "a separately identified reference-energy interval can also discriminate them.",
     "forces": "stored per-atom property width, raw magnitudes, identity and force arrays vs ASE; units from header",
     "stress": "raw symmetry before ASE packing, independently stored six-vector when available, source declarations",
-    "hydrostatic": "src.stress_convention.stress_volume_consistency and classify for each eligible composition",
+    "hydrostatic": "src.stress_convention.stress_volume_consistency, log-scale unit discriminator and separate slope-ratio diagnostic",
     "source_units": "ASE readback and plausible magnitudes alone cannot calibrate physical units",
 }
 
 
-def audit_file(path, declaration=None, *, data=None, manifest=None):
+def _inspect_file(path, declaration=None, *, data=None, manifest=None):
     """Audit the bytes verified against the declaration or its split manifest."""
     path = Path(path)
     result = {"path": str(path.resolve()), "sha256": None, "status": "unresolved", "frames": [], "groups": [],
@@ -1250,8 +1258,7 @@ def audit_file(path, declaration=None, *, data=None, manifest=None):
             result["declared_fields"] = declaration["declared_fields"]
         with StringIO(data.decode("utf-8")) as handle:
             for index, (n, header, rows) in enumerate(raw_frames(handle)):
-                record, sample = inspect_frame(index, n, header, rows, result["sha256"] in LI_DIGESTS,
-                                               result["declared_fields"])
+                record, sample = inspect_frame(index, n, header, rows, declared_fields=result["declared_fields"])
                 result["frames"].append(record)
                 regressions.append(sample)
         if not result["frames"]:
@@ -1262,7 +1269,12 @@ def audit_file(path, declaration=None, *, data=None, manifest=None):
         result["status"] = "error"
         result["issues"].append(f"File error after {len(result['frames'])} complete frames: {exc}")
     file_summary(result, regressions)
-    return finite_json(result)
+    return result
+
+
+def audit_file(path, declaration=None, *, data=None, manifest=None):
+    entry = _inspect_file(path, declaration, data=data, manifest=manifest)
+    return _report([entry], None)["files"][0]
 
 
 def sources(path):
@@ -1350,34 +1362,39 @@ def _merged_declaration(explicit, automatic):
     fields = dict(automatic["declared_fields"])
     conflicts = {}
     for key, value in explicit["declared_fields"].items():
-        # A symmetric full tensor has the same row-major and column-major
-        # sequence. inspect_frame checks symmetry on the raw entries.
-        full_tensor_orders = (key == "stress.layout" and fields.get(key) in ("row_major_3x3", "extxyz_3x3_fortran")
-                              and value in ("row_major_3x3", "extxyz_3x3_fortran"))
-        if key in fields and fields[key] != value and not full_tensor_orders:
+        if key in fields and fields[key] != value:
             conflicts[key] = {"manifest": fields[key], "explicit": value}
         fields[key] = value
     return dict(explicit, declared_fields=fields, conflicting_declarations=conflicts)
 
 
-def _report(files):
+def _report(files, frame_details):
+    for entry in files:
+        rows = entry.pop("frames")
+        entry["summary"]["atom_count_histogram"] = dict(Counter(row["atom_count"] for row in rows))
+        flags = (row["cell"]["pbc"] for row in rows)
+        entry["summary"]["pbc_histogram"] = dict(Counter(
+            " ".join("T" if flag else "F" for flag in pbc) if pbc is not None else "unknown" for pbc in flags))
+        if frame_details is not None:
+            frame_details.append({"path": entry["path"], "sha256": entry["sha256"], "frames": finite_json(rows)})
     statuses = {f["status"] for f in files}
-    status = "error" if not files or "error" in statuses else "unresolved" if "unresolved" in statuses else "resolved"
-    return {"status": status, "files": files, "issues": [] if files else ["No train/valid/test split files found"]}
+    status = next((s for s in ("error", "unresolved", "declaration_only", "resolved") if s in statuses), "error")
+    return finite_json({"status": status, "files": files,
+                        "issues": [] if files else ["No train/valid/test split files found"]})
 
 
-def audit_sources(inputs, declaration=None):
-    return _report([audit_file(p, declaration) for p in inputs])
+def audit_sources(inputs, declaration=None, *, frame_details=None):
+    return _report([_inspect_file(p, declaration) for p in inputs], frame_details)
 
 
-def audit_path(path, declaration=None):
+def audit_path(path, declaration=None, *, frame_details=None):
     path = Path(path)
     try:
         inputs = sources(path)
         explicit = read_declaration(Path(declaration)) if declaration is not None else None
         manifest_path = path / "dataset_manifest.json"
         if not path.is_dir() or not manifest_path.is_file():
-            return audit_sources(inputs, explicit)
+            return audit_sources(inputs, explicit, frame_details=frame_details)
         data = manifest_path.read_bytes()
         manifest = json.loads(data)
         if not isinstance(manifest, dict):
@@ -1390,18 +1407,18 @@ def audit_path(path, declaration=None):
                              f"{manifest.get('source_sha256')}")
         effective = _merged_declaration(explicit, automatic)
         if not effective:
-            return audit_sources(inputs)
+            return audit_sources(inputs, frame_details=frame_details)
         contents, membership = _verified_members(manifest, inputs)
         metadata = {"path": str(manifest_path.resolve()), "sha256": hashlib.sha256(data).hexdigest(),
                     "source_sha256": manifest["source_sha256"], "membership": membership}
         if automatic:
             metadata.update(id=automatic["id"], declared_fields=automatic["declared_fields"])
-        files = [audit_file(p, effective, data=contents[p.stem],
+        files = [_inspect_file(p, effective, data=contents[p.stem],
                             manifest=dict(metadata, split=p.stem, count=manifest["splits"][p.stem]["count"]))
                  for p in inputs]
         if all(f["status"] != "error" for f in files):
             inherit_source_votes(files)
-        return _report(files)
+        return _report(files, frame_details)
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
         return {"status": "error", "files": [], "issues": [str(exc)]}
 
@@ -1424,6 +1441,12 @@ def _group_evidence(group):
     description = (f"{group['composition']} · {group['vote']} · n={group['frames_used']}, "
                    f"volume span/mean={number('volume_span_fraction', '.3%')}, "
                    f"r={number('vote_correlation')}, slope={number('vote_slope')}")
+    candidate = group["unit_discriminator"]["candidate"]
+    deviation = group["eos_consistency"]["relative_deviation"]
+    if candidate is not None:
+        description += f" · unit discriminator {candidate}"
+    if deviation is not None:
+        description += f" · fitted slope deviation from declared scale {deviation:+.2%}"
     if group.get("abstention_reasons"):
         description += " · " + ", ".join(group["abstention_reasons"])
     if group.get("inherited_from"):
@@ -1439,7 +1462,7 @@ def _thresholds():
 
 
 def _measurements(verdict):
-    """Keep summary statistics readable; JSON retains every frame and every conflict."""
+    """Render the numeric evidence carried by the compact report."""
     measurements = []
     for key, value in verdict["measured"].items():
         if isinstance(value, dict) and {"count", "min", "max"} <= value.keys():
@@ -1457,7 +1480,7 @@ def markdown(report):
     lines.extend("- " + reason for reason in report["issues"])
     for entry in report["files"]:
         lines.extend(["", f"## {Path(entry['path']).name}", "",
-                      f"**{entry['status']}** · {len(entry['frames'])} complete frames · SHA-256 `{entry['sha256']}`", ""])
+                      f"**{entry['status']}** · {entry['summary']['complete_frames']} complete frames · SHA-256 `{entry['sha256']}`", ""])
         declaration = entry.get("declaration")
         if declaration:
             lines.extend([f"Declaration `{declaration['id']}` · SHA-256 `{declaration['sha256']}`", ""])
@@ -1481,6 +1504,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--json", type=Path, required=True, metavar="OUT")
+    parser.add_argument("--frames-out", type=Path, metavar="PATH",
+                        help="Also write per-frame diagnostics to this separate JSON file")
     parser.add_argument("--declaration", type=Path, metavar="FILE", help="JSON label declaration bound by source SHA-256")
     args = parser.parse_args(argv)
     out, md = args.json, args.json.with_suffix(".md")
@@ -1496,13 +1521,22 @@ def main(argv=None):
                 protected.extend(sources(args.path))
             except OSError as exc:
                 report = {"status": "error", "files": [], "issues": [str(exc)]}
-        for destination in (out, md):
+        destinations = [out, md]
+        if args.frames_out is not None:
+            destinations.append(args.frames_out)
+        for destination in destinations:
             if any(destination.resolve() == p.resolve() or
                    (destination.exists() and p.exists() and destination.samefile(p)) for p in protected):
                 raise ValueError("Report destinations must be distinct from each other and all input files")
             protected.append(destination)
+        frame_details = [] if args.frames_out is not None else None
         if report is None:
-            report = audit_path(args.path, args.declaration)
+            report = audit_path(args.path, args.declaration, frame_details=frame_details)
+        if args.frames_out is not None:
+            args.frames_out.parent.mkdir(parents=True, exist_ok=True)
+            with args.frames_out.open("w", encoding="utf-8") as stream:
+                json.dump({"files": frame_details}, stream, separators=(",", ":"), allow_nan=False)
+                stream.write("\n")
         out.parent.mkdir(parents=True, exist_ok=True)
         with out.open("w", encoding="utf-8") as stream:
             json.dump(report, stream, indent=2, allow_nan=False)
@@ -1520,7 +1554,7 @@ def main(argv=None):
     for issue in report["issues"]:
         print(issue, file=sys.stderr)
     print(f"{report['status']}: {out} and {md}")
-    return {"resolved": 0, "unresolved": 2, "error": 1}[report["status"]]
+    return {"resolved": 0, "declaration_only": 0, "unresolved": 2, "error": 1}[report["status"]]
 
 
 if __name__ == "__main__":
