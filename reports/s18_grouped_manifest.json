@@ -1,0 +1,152 @@
+{
+  "artifact_sha256": {
+    "assignment.json": "a2f8af85ae97cc0671ffc7aa27092ecac13fa5c5a383640676abc9219d983c05",
+    "test.extxyz": "3ca4ebb97bde558ac5d53de04f2ed86d9ee0e21539f32af8cdd992d2d0974a57",
+    "train.extxyz": "3a08287e5d285d7a505a9f6ef878c06993975e60e1827ec639d8883ea35e98e8",
+    "valid.extxyz": "0fd4b4e913588812a765466a16acba48265cc4f080678566996b8a8b96936a96"
+  },
+  "block_structure": {
+    "eligible_frames": 7509,
+    "eligible_groups": 934,
+    "period": {
+      "source": "group_sizes",
+      "value": 20
+    },
+    "support_rule": "Untagged base groups whose sizes are multiples of the detected period",
+    "supporting_frames": 5420,
+    "supporting_groups": 140
+  },
+  "builder_sha256": "df38a8354b3741e0f92721e946c1fe82a555c5923c92c8331659033884fbd2a3",
+  "card_sha256": "d79e97480730eed079470b8e89fe5837dfa8e668b85068cea6afaf3eae56a6ea",
+  "checkpoint_selection": "valid",
+  "dataset_sha256": "26b790601a03dc28a8ff6c334ee0546746519714dbaa11c0b85d15c08ecb1f12",
+  "energy_per_atom_normalization": {
+    "basis": "train_only",
+    "values": {
+      "mean": -1.8113158844627648,
+      "std": 0.18891308847565227
+    }
+  },
+  "frozen_report_once": "test",
+  "label_audit_sha256": "af0fcffcea5e2b2f0d857600ae5ae2f66b451a01183009ebd9ef3530d383d391",
+  "leakage": {
+    "crossing_exact_classes": [],
+    "crossing_near_pairs": [],
+    "exact_classes_checked": 0,
+    "exact_classes_crossing": 0,
+    "group_overlap_allowed": false,
+    "groups_checked": 786,
+    "held_out_outside_test": 0,
+    "near_pairs_checked": 3,
+    "near_pairs_crossing": 0,
+    "overlapping_group_count": 0,
+    "overlapping_groups": [],
+    "temporal_violations": []
+  },
+  "merge_rule": "Transitive union of base groups linked by a same-composition fingerprint below the merge tolerance or a qualifying cross-size pair",
+  "policy": {
+    "strata": [
+      "full formula set",
+      "floor(log2(unit frame count))"
+    ]
+  },
+  "ratios": {
+    "test": 0.1,
+    "train": 0.8,
+    "valid": 0.1
+  },
+  "reference_energy_per_atom": {
+    "basis": "train_only",
+    "values": {
+      "Li12": -1.6434554484289619,
+      "Li16": -1.83779582304345,
+      "Li32": -1.768079992152411,
+      "Li8": -1.5941812524999999
+    }
+  },
+  "regime": "grouped",
+  "schema_version": 1,
+  "seed": 0,
+  "split_field": "group_id_merged",
+  "splits": {
+    "test": {
+      "compositions": {
+        "Li12": 5,
+        "Li16": 252,
+        "Li32": 492,
+        "Li8": 2
+      },
+      "fraction": 0.10001331735251032,
+      "frames": 751,
+      "group_size_histogram": {
+        "1": 54,
+        "2": 12,
+        "3": 4,
+        "4": 2,
+        "5": 1,
+        "20": 3,
+        "21": 1,
+        "40": 1,
+        "60": 1,
+        "202": 1,
+        "265": 1
+      },
+      "groups": 81
+    },
+    "train": {
+      "compositions": {
+        "Li12": 61,
+        "Li16": 3855,
+        "Li32": 2084,
+        "Li8": 8
+      },
+      "fraction": 0.8001065388200825,
+      "frames": 6008,
+      "group_size_histogram": {
+        "1": 437,
+        "2": 91,
+        "3": 29,
+        "4": 16,
+        "5": 9,
+        "6": 3,
+        "7": 2,
+        "8": 2,
+        "9": 1,
+        "11": 1,
+        "20": 21,
+        "40": 7,
+        "41": 1,
+        "162": 1,
+        "200": 1,
+        "201": 1,
+        "261": 1,
+        "3560": 1
+      },
+      "groups": 625
+    },
+    "valid": {
+      "compositions": {
+        "Li12": 6,
+        "Li16": 667,
+        "Li32": 76,
+        "Li8": 1
+      },
+      "fraction": 0.0998801438274071,
+      "frames": 750,
+      "group_size_histogram": {
+        "1": 55,
+        "2": 11,
+        "3": 4,
+        "4": 2,
+        "6": 1,
+        "7": 1,
+        "9": 1,
+        "20": 3,
+        "40": 1,
+        "531": 1
+      },
+      "groups": 80
+    }
+  },
+  "structure_count": 7509
+}
