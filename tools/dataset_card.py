@@ -2,6 +2,8 @@
 import argparse
 from collections import Counter, defaultdict
 from functools import lru_cache
+from itertools import combinations, islice, product
+from math import gcd
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +15,8 @@ if __name__ == "__main__":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
+from ase.cell import Cell
+from ase.neighborlist import primitive_neighbor_list
 from ase.data import chemical_symbols
 from ase.geometry.geometry import general_find_mic
 from src.data_pipeline import _sha256
@@ -24,6 +28,11 @@ META_FIELDS = ("source", "citation", "provenance", "license", "redistribution_st
                "temperature", "pressure", "phase")
 TRAJECTORY_KEYS = ("trajectory_id", "traj_id", "trajectory", "traj")
 TOLERANCE = 0.01
+MERGE_TOLERANCE = 0.1
+PAIR_LIMIT = 10000
+RADIAL_WIDTH = 0.25
+RADIAL_BINS = 16
+RADIAL_TOLERANCE = 0.05
 VOLUME_STEP = 0.05
 PBC_FLAGS = {"t": "T", "true": "T", "1": "T", "f": "F", "false": "F", "0": "F"}
 
@@ -113,7 +122,11 @@ def yaml_mapping(data):
             if sequence:
                 if not line.startswith("- "):
                     raise ValueError("mixed YAML mapping and sequence")
-                result.append(yaml_scalar(line[2:].strip()))
+                item = line[2:].strip()
+                if not item.startswith(('"', "'", "[", "{")) and re.search(
+                        r":(?:\s|$)", re.split(r"\s+#", item, maxsplit=1)[0]):
+                    raise ValueError(f"unsupported mapping in YAML sequence: {item}")
+                result.append(yaml_scalar(item))
                 continue
             match = re.fullmatch(r"([\w.-]+):(?:\s+(.*))?", line)
             if not match or match[1] in result:
@@ -145,7 +158,11 @@ def metadata(path):
         meta = yaml_mapping(data)
     if not isinstance(meta, dict):
         raise ValueError("metadata must be a mapping")
-    return meta
+    unexpected = set(meta).difference(META_FIELDS)
+    if unexpected:
+        raise ValueError(f"unknown metadata keys: {sorted(unexpected)}")
+    return {k: None if isinstance(v, str) and v.strip().lower() == "unknown" else v
+            for k, v in meta.items()}
 
 
 def summary(values):
@@ -211,86 +228,230 @@ def frame_hash(species, xyz, cell, pbc):
 
 @lru_cache(maxsize=64)
 def pair_indices(species):
+    types = {s: k for k, s in enumerate(sorted(set(species)))}
+    codes = np.array([types[s] for s in species])
     i, j = np.triu_indices(len(species), k=1)
-    groups = defaultdict(list)
-    for k, (a, b) in enumerate(zip(i, j)):
-        groups[(species[a], species[b])].append(k)
-    return i, j, list(groups.values())
+    channels = codes[i]*len(types) + codes[j]  # atoms are sorted by species
+    blocks = [np.flatnonzero(channels == c) for c in np.unique(channels)]
+    return i, j, channels, blocks, codes
 
 
-def fingerprint(species, xyz, cell, pbc):
-    i, j, blocks = pair_indices(species)
+def reduced_lengths(cell, diagonal):
+    if diagonal:
+        # Orthogonal vectors in ascending length order are already Niggli reduced.
+        lengths = sorted(abs(x) for x in cell.diagonal() if x != 0)
+        reduced = np.diag(lengths + [0.] * (3-len(lengths)))
+    else:
+        reduced, _ = Cell(cell).niggli_reduce()
+        reduced = reduced.array
+    a, b, c = reduced
+    return np.linalg.norm([a, b, c, a+b, a+c, b+c], axis=1)
+
+
+def radial_counts(species, xyz, cell, periodic, distances, channels, codes, shortest):
+    """Directed, species-resolved coordination in shells, per atom of the frame."""
+    cutoff = RADIAL_WIDTH * RADIAL_BINS
+    ntypes = int(codes[-1]) + 1
+    if periodic.any() and shortest < 2*cutoff:
+        # Multiple images (including images of the central atom) may lie in range.
+        periodic_cell = Cell(np.where(periodic[:, None], cell, 0.)).complete()
+        i, j, distances = primitive_neighbor_list("ijd", periodic, periodic_cell, xyz, cutoff)
+        channels = np.minimum(codes[i], codes[j])*ntypes + np.maximum(codes[i], codes[j])
+        weight = 1
+    else:
+        # At most one image per neighbour. MIC already gave each unordered pair once.
+        weight = 2
+    bins = np.floor(np.round(distances, 12)/RADIAL_WIDTH).astype(np.intp)
+    keep = bins < RADIAL_BINS
+    counts = np.bincount(channels[keep]*RADIAL_BINS + bins[keep],
+                         minlength=ntypes*ntypes*RADIAL_BINS)
+    return counts * (weight / len(species))
+
+
+def fingerprints(species, xyz, cell, pbc):
+    i, j, channels, blocks, codes = pair_indices(species)
     delta = xyz[i] - xyz[j]
-    if delta.size and pbc and "T" in pbc:
-        periodic = np.array([v == "T" for v in pbc])
-        if np.array_equal(cell, np.diag(cell.diagonal())):
+    periodic = np.array([v == "T" for v in (pbc or "FFF")])
+    diagonal = cell is not None and np.array_equal(cell, np.diag(cell.diagonal()))
+    if periodic.any():
+        periodic_cell = np.where(periodic[:, None], cell, 0.)
+        if diagonal:
             lengths = cell.diagonal()[periodic]
             if np.any(lengths == 0):
                 raise ValueError("periodic axis has zero length")
             delta[:, periodic] -= lengths * np.rint(delta[:, periodic] / lengths)
-            distances = np.linalg.norm(delta, axis=1)
-        else:
-            periodic_cell = np.where(periodic[:, None], cell, 0.)
-            if np.linalg.matrix_rank(periodic_cell) != periodic.sum():
-                raise ValueError("periodic lattice vectors must be independent")
-            _, distances = general_find_mic(delta, periodic_cell, pbc=periodic)
+        elif np.linalg.matrix_rank(periodic_cell) != periodic.sum():
+            raise ValueError("periodic lattice vectors must be independent")
+    if len(delta) and periodic.any() and not diagonal:
+        _, distances = general_find_mic(delta, periodic_cell, pbc=periodic)
     else:
         distances = np.linalg.norm(delta, axis=1)
     features = [np.sort(distances[b]) for b in blocks]
+    shortest = 0.
     if cell is not None:
-        vectors = np.vstack((cell, cell[0]+cell[1], cell[0]+cell[2], cell[1]+cell[2]))
-        features.append(np.linalg.norm(vectors, axis=1))
-    return np.concatenate(features) if features else np.empty(0)
+        # Redundant inactive rows need not span a lattice basis. Keep the
+        # active sublattice even when the full-cell reduction is undefined.
+        if (diagonal or periodic.all() or
+                np.linalg.matrix_rank(cell) == np.count_nonzero(cell.any(axis=1))):
+            lengths = reduced_lengths(cell, diagonal)
+            features.append(lengths)
+            shortest = lengths[0]
+        if periodic.any() and not periodic.all():
+            active_lengths = reduced_lengths(periodic_cell, diagonal)
+            features.append(active_lengths)
+            shortest = active_lengths[0]
+    same = np.concatenate(features) if features else np.empty(0)
+    radial = None
+    if cell is None or pbc is not None:
+        radial = radial_counts(species, xyz, cell, periodic, distances, channels, codes, shortest)
+    return same, radial
 
 
-def matching_pairs(vectors, multiplicities):
-    """Count all unordered pairs, with a sorted coordinate as a necessary filter."""
-    if not vectors[0].size:
-        n = sum(multiplicities)
-        return n * (n-1) // 2
-    # Merge identical fingerprints before enumerating neighbouring coordinates.
-    weights = Counter()
-    for vector, count in zip(vectors, multiplicities):
-        weights[vector.tobytes()] += count
-    matrix = np.frombuffer(b"".join(weights), dtype=np.float64).reshape(len(weights), -1)
-    counts = np.fromiter(weights.values(), dtype=np.int64)
-    total = int((counts * (counts-1) // 2).sum())
+class PairEvidence:
+    def __init__(self, limit):
+        self.limit = limit
+        self.count = 0
+        self.pairs = []
+
+    def add(self, left, right, difference):
+        if right is None:
+            self.count += len(left)*(len(left)-1)//2
+            pairs = combinations(left, 2)
+        else:
+            self.count += len(left)*len(right)
+            pairs = product(left, right) if len(self.pairs) < self.limit else ()
+        for a, b in islice(pairs, self.limit-len(self.pairs)):
+            self.pairs.append([min(a, b), max(a, b), float(difference)])
+
+
+class MergedFamilies:
+    """Union base groups linked by geometry; assign dense IDs in file order."""
+    def __init__(self, ids, count):
+        self.ids = ids
+        self.parents = list(range(count))
+
+    def root(self, group):
+        while self.parents[group] != group:
+            self.parents[group] = self.parents[self.parents[group]]
+            group = self.parents[group]
+        return group
+
+    def link(self, i, j):
+        a, b = self.root(self.ids[i]), self.root(self.ids[j])
+        if a != b:
+            self.parents[max(a, b)] = min(a, b)
+
+    def assignments(self):
+        names = {}
+        return [names.setdefault(self.root(g), len(names)) for g in self.ids]
+
+
+def compare_bucket(bucket, evidence, merged, cross_size=False):
+    """Search distinct vectors, retain multiplicities, and link every matching class."""
+    count = len(bucket)
+    sizes = np.fromiter((n for n, _ in bucket), dtype=int)
+    matrix = np.frombuffer(b"".join(v for _, v in bucket), dtype=np.float64).reshape(count, -1)
+    members = list(bucket.values())
+    active = set()
+
+    def connect_members(k):
+        if k not in active:
+            frames = members[k]
+            for f in frames[1:]:
+                merged.link(frames[0], f)
+            active.add(k)
+
+    if not cross_size:
+        for k, frames in enumerate(members):
+            if len(frames) > 1:
+                evidence.add(frames, None, 0.)
+                connect_members(k)
+    if count < 2 or (cross_size and sizes.min() == sizes.max()):
+        return
+    tolerance = RADIAL_TOLERANCE if cross_size else TOLERANCE
+    radius = tolerance if cross_size else MERGE_TOLERANCE
+    # A match has to pass on the widest coordinate before the full L-infinity test.
     axis = np.ptp(matrix, axis=0).argmax()
     order = np.argsort(matrix[:, axis], kind="stable")
-    matrix, counts = matrix[order], counts[order]
-    coordinates = matrix[:, axis]
-    # Expand the filter by one ULP; the full strict comparison decides ties.
-    ends = np.searchsorted(coordinates, np.nextafter(coordinates + TOLERANCE, np.inf), side="right")
-    for i, end in enumerate(ends):
-        if end > i+1:
-            neighbours = slice(i+1, end)
-            matches = np.all(np.abs(matrix[neighbours] - matrix[i]) < TOLERANCE, axis=1)
-            total += int(counts[i]) * int(counts[neighbours][matches].sum())
-    return total
+    coordinates = matrix[order, axis]
+    ends = np.searchsorted(coordinates, np.nextafter(coordinates + radius, np.inf), side="right")
+    for pos, k in enumerate(order):
+        candidates = order[pos+1:ends[pos]]
+        if cross_size:
+            candidates = candidates[sizes[candidates] != sizes[k]]
+        if not candidates.size:
+            continue
+        differences = np.max(np.abs(matrix[candidates] - matrix[k]), axis=1)
+        for offset in np.flatnonzero(differences < radius):
+            j = candidates[offset]
+            connect_members(k)
+            connect_members(j)
+            merged.link(members[k][0], members[j][0])
+            if differences[offset] < tolerance:
+                evidence.add(members[k], members[j], differences[offset])
 
 
 class DuplicateCounts:
     def __init__(self):
-        self.hashes = Counter()
-        self.buckets = defaultdict(dict)
+        self.hashes = {}
+        self.same = defaultdict(dict)
+        self.radial = defaultdict(dict)
 
-    def add(self, species, xyz, cell, pbc):
+    def add(self, index, species, xyz, cell, pbc):
         digest = frame_hash(species, xyz, cell, pbc)
         if digest not in self.hashes:
-            bucket = self.buckets[species, pbc, cell is not None]
-            bucket[digest] = fingerprint(species, xyz, cell, pbc)
-        self.hashes[digest] += 1
+            same, radial = fingerprints(species, xyz, cell, pbc)
+            bucket = self.same[species, pbc, cell is not None, same.size]
+            same_frames = bucket.setdefault((len(species), same.tobytes()), [])
+            lists = [[], same_frames]  # exact hash class, then fingerprint classes
+            if radial is not None:
+                bucket = self.radial[tuple(sorted(set(species))), pbc, cell is not None]
+                lists.append(bucket.setdefault((len(species), radial.tobytes()), []))
+            self.hashes[digest] = lists
+        for members in self.hashes[digest]:
+            members.append(index)
 
-    def report(self):
-        exact = sum(n*(n-1)//2 for n in self.hashes.values())
-        below = sum(matching_pairs(list(bucket.values()), [self.hashes[h] for h in bucket])
-                    for bucket in self.buckets.values())
-        return {"exact_pairs": exact, "exact_hash": "SHA-256 of canonical species, PBC, positions and cell",
-                "pairs_below_tolerance": below, "near_only_pairs": below-exact,
-                "fingerprint": "Sorted distances by species pair (minimum image on declared periodic axes), "
-                               "then lengths of a,b,c,a+b,a+c,b+c for a supplied cell",
+    def report(self, limit, merged):
+        classes = [lists[0] for lists in self.hashes.values() if len(lists[0]) > 1]
+        exact = sum(len(c)*(len(c)-1)//2 for c in classes)
+        near, cross = PairEvidence(limit), PairEvidence(limit)
+        for bucket in self.same.values():
+            compare_bucket(bucket, near, merged)
+        for bucket in self.radial.values():
+            compare_bucket(bucket, cross, merged, cross_size=True)
+        return {"byte_identical_pairs": exact, "exact_hash_classes": classes,
+                "exact_hash": "SHA-256 of canonical species, PBC, positions and cell bytes",
+                "pairs_below_tolerance": near.count, "near_only_pairs": near.count-exact,
+                "near_pairs": sorted(near.pairs), "near_pairs_truncated": near.count > limit,
+                "pair_limit": limit,
+                "fingerprint": "Sorted distances by species pair (MIC on declared periodic axes), "
+                               "then lengths of Niggli-reduced a,b,c,a+b,a+c,b+c for an independent basis, "
+                               "including the active sublattice for mixed PBC",
                 "metric": "maximum absolute component difference", "tolerance": TOLERANCE,
-                "tolerance_unit": "stored coordinate length unit"}
+                "tolerance_unit": "stored coordinate length unit",
+                "cross_size_pairs_below_tolerance": cross.count, "cross_size_pairs": sorted(cross.pairs),
+                "cross_size_pairs_truncated": cross.count > limit,
+                "cross_size_fingerprint": {
+                    "method": "Directed neighbours per atom by unordered species pair and radial bin",
+                    "bins": RADIAL_BINS, "bin_width": RADIAL_WIDTH, "cutoff": RADIAL_BINS*RADIAL_WIDTH,
+                    "distance_unit": "stored coordinate length unit", "tolerance": RADIAL_TOLERANCE,
+                    "metric": "maximum absolute difference in neighbours per atom per bin"}}
+
+
+def block_structure(groups):
+    sizes = [g["size"] for g in groups if g["evidence"].get("rule") == "ordered_family"]
+    period = gcd(*sizes) if len(sizes) >= 2 else 1
+    if period <= 1:
+        # Short runs can obscure a periodic subset. Use a recurring observed
+        # size with the most frames at exactly that size, breaking ties downwards.
+        histogram = Counter(sizes)
+        repeated = [s for s, n in histogram.items() if s > 1 and n >= 2]
+        period = max(repeated, key=lambda s: (s*histogram[s], -s), default=0)
+    support = [s for s in sizes if period and s % period == 0]
+    return {"period": sourced(period or None, "group_sizes"),
+            "support_rule": "Untagged base groups whose sizes are multiples of the detected period",
+            "eligible_groups": len(sizes), "eligible_frames": sum(sizes),
+            "supporting_groups": len(support), "supporting_frames": sum(support)}
 
 
 class Grouping:
@@ -323,8 +484,20 @@ class Grouping:
         self.ids.append(group_id)
         self.groups[group_id]["size"] += 1
 
-    def report(self):
-        return {"groups": self.groups, "group_count": len(self.groups), "group_id": self.ids,
+    def report(self, merged):
+        ids = merged.assignments()
+        sizes = Counter(ids)
+        return {"group_id_merged": ids, "group_count_merged": len(sizes),
+                "merged_sizes": list(sizes.values()),
+                "size_histogram": dict(Counter(g["size"] for g in self.groups)),
+                "block_structure": block_structure(self.groups),
+                "interpretation": "Heuristic lower bound on correlation. Over-merging is the safe "
+                                  "error for split hygiene. Over-splitting can hide leakage.",
+                "split_group_field": "group_id_merged",
+                "merge_rule": "Transitive union of base groups linked by a same-composition fingerprint "
+                              "below the merge tolerance or a qualifying cross-size pair",
+                "merge_tolerance": MERGE_TOLERANCE,
+                "groups": self.groups, "group_count": len(self.groups), "group_id": self.ids,
                 "identifier_frames": self.identifier_frames,
                 "trajectory_identifier_present": bool(self.identifier_frames),
                 "fallback_rule": "Contiguous frames with equal composition, PBC and cell presence; "
@@ -335,12 +508,14 @@ class Grouping:
 class Labels:
     def __init__(self):
         self.ranges = defaultdict(list)
+        self.keys = defaultdict(Counter)
         self.max_norm = []
         self.max_component = []
 
-    def record(self, name, values, shape):
+    def record(self, name, key, values, shape):
         if values.shape not in shape or not np.isfinite(values).all():
             raise ValueError(f"invalid shape or nonfinite values for {name}")
+        self.keys[name][key] += 1
         self.ranges[name].append((float(values.min()), float(values.max())))
 
     def add(self, header, arrays, n):
@@ -354,11 +529,11 @@ class Labels:
             key = first_key(header, keys)
             if key:
                 values = np.array(header[key].split(), dtype=float)
-                self.record(name, values, [(w,) for w in widths])
+                self.record(name, key, values, [(w,) for w in widths])
         key = first_key(arrays, FORCE_KEYS)
         if key:
             forces = np.asarray(arrays[key], dtype=float)
-            self.record("forces", forces, [(n, 3)])
+            self.record("forces", key, forces, [(n, 3)])
             self.max_norm.append(float(np.linalg.norm(forces, axis=1).max()))
             self.max_component.append(float(np.abs(forces).max()))
 
@@ -367,7 +542,8 @@ class Labels:
         for name in ("energy", "forces", "stress", "free_energy", "energy_per_atom", "virial"):
             ranges = self.ranges[name]
             extent = [min(lo for lo, _ in ranges), max(hi for _, hi in ranges)] if ranges else None
-            out[name] = {"frames": len(ranges), "range": sourced(extent)}
+            out[name] = {"frames": len(ranges), "range": sourced(extent),
+                         "source_keys": dict(self.keys[name])}
         out["forces"].update(frame_max_norm=summary(self.max_norm),
                              frame_max_abs_component=summary(self.max_component))
         return out
@@ -390,7 +566,9 @@ def processed_digest(path):
     return sourced(digest.hexdigest(), "processed_tree")
 
 
-def build_card(path, meta=None, processed=None, audit=None):
+def build_card(path, meta=None, processed=None, audit=None, pair_limit=PAIR_LIMIT):
+    if pair_limit < 0:
+        raise ValueError("pair limit must be nonnegative")
     original = _sha256(path)
     notes = metadata(meta)
     audit_digest = None
@@ -399,12 +577,15 @@ def build_card(path, meta=None, processed=None, audit=None):
         report = json.loads(payload)
         if not isinstance(report, dict):
             raise ValueError("audit must be a JSON object")
-        if "files" in report and not any(f.get("sha256") == original for f in report["files"]):
+        entries = report.get("files")
+        if not isinstance(entries, list) or not any(
+                isinstance(f, dict) and f.get("sha256") == original for f in entries):
             raise ValueError("audit does not cover this original SHA-256")
         audit_digest = hashlib.sha256(payload).hexdigest()
 
     compositions, sizes, patterns = Counter(), Counter(), Counter()
     volumes, determinants = [], []
+    lattice_without_pbc = 0
     labels, duplicates, grouping = Labels(), DuplicateCounts(), Grouping()
     with path.open(encoding="utf-8") as stream:
         for index, (n, comment, rows) in enumerate(raw_frames(stream)):
@@ -416,12 +597,13 @@ def build_card(path, meta=None, processed=None, audit=None):
                 cell, pbc = cell_and_pbc(header)
                 volume = None
                 if cell is not None:
+                    lattice_without_pbc += pbc is None
                     det = float(np.linalg.det(cell))
                     determinants.append(det)
                     volume = abs(det)
                     volumes.append(volume)
                 labels.add(header, arrays, n)
-                duplicates.add(species, xyz, cell, pbc)
+                duplicates.add(index, species, xyz, cell, pbc)
                 grouping.add(header, (composition, pbc, cell is not None), volume)
             except ValueError as exc:
                 raise ValueError(f"frame {index}: {exc}") from exc
@@ -431,6 +613,8 @@ def build_card(path, meta=None, processed=None, audit=None):
     frames = sum(sizes.values())
     if not frames:
         raise ValueError("empty dataset")
+    merged = MergedFamilies(grouping.ids, len(grouping.groups))
+    duplicate_report = duplicates.report(pair_limit, merged)
     return {
         "schema_version": 1,
         "provenance": {k: sourced(notes.get(k), "meta", "missing_meta") for k in META_FIELDS},
@@ -441,10 +625,10 @@ def build_card(path, meta=None, processed=None, audit=None):
         "compositions": [{"counts": dict(c), "frames": count} for c, count in sorted(compositions.items())],
         "structure_count": frames, "atom_count": sum(n*count for n, count in sizes.items()),
         "atom_count_distribution": dict(sizes),
-        "cell": {"frames": len(volumes), "volume": summary(volumes), "determinant": summary(determinants)},
+        "cell": {"frames": len(volumes), "lattice_without_pbc_frames": lattice_without_pbc, "volume": summary(volumes), "determinant": summary(determinants)},
         "pbc_distribution": [{"pattern": sourced(p), "frames": count, "fraction": count/frames}
                              for p, count in sorted(patterns.items(), key=lambda item: item[0] or "")],
-        "labels": labels.report(), "duplicates": duplicates.report(), "grouping": grouping.report(),
+        "labels": labels.report(), "duplicates": duplicate_report, "grouping": grouping.report(merged),
     }
 
 
@@ -453,6 +637,8 @@ def main(argv=None):
     parser.add_argument("path", type=Path)
     for flag in ("json", "md", "meta", "processed", "audit"):
         parser.add_argument("--"+flag, type=Path, required=flag == "json")
+    parser.add_argument("--pair-limit", type=int, default=PAIR_LIMIT,
+                        help="maximum triples per pair list (default %(default)s), with complete counts")
     args = parser.parse_args(argv)
     try:
         inputs = [p for p in (args.path, args.meta, args.processed, args.audit) if p]
@@ -463,7 +649,7 @@ def main(argv=None):
                    (output.exists() and p.exists() and output.samefile(p)) for p in inputs):
                 raise ValueError("card output paths must be distinct from inputs and each other")
             inputs.append(output)
-        card = build_card(args.path, args.meta, args.processed, args.audit)
+        card = build_card(args.path, args.meta, args.processed, args.audit, args.pair_limit)
         data = json.dumps(card, allow_nan=False, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
         args.json.write_bytes(data.encode("utf-8"))
         if args.md:

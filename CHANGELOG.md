@@ -13,7 +13,7 @@
 - Stage s14 freezes the v0.7.2 source and metric definitions, adds optional run provenance to trainer checkpoints, and adds an offline three-split reproduction command.
 - Stage s16 audits digest-bound label declarations and split-manifest units. It reports per-field measurements, contradictions, and composition abstentions, and records the declaration and audit digests alongside the verdicts in prepared manifests.
 - The label audit distinguishes declared force units and tensor conventions from independent measurements, reports unverifiable atom assignments, and separates EOS slope deviations from unit discrimination. Per-frame records are available with `--frames-out`. The float64 derivative contract now records the roundoff crossover down to h = 10⁻⁷ and checks torque on four seeds.
-- Stage s17 adds dataset registry cards with provenance, label coverage and ranges, duplicate pair counts, and per-frame structural or trajectory groups.
+- Stage s17 adds dataset registry cards with provenance, label coverage and ranges, duplicate pair counts, and per-frame structural or trajectory groups. Cards now identify duplicate pairs, compare periodic supercells, and report block-period evidence and merged families for split checks.
 
 
 ## Unreleased — v0.7.1 candidate (S1–S3 code; not yet accepted)

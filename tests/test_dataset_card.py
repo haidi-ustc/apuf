@@ -23,6 +23,20 @@ def frame(atoms=BASE, cell=CELL, pbc="T T T", labels="", forces=False):
     return "\n".join([str(len(rows)), " ".join(header + [labels]), *rows, ""])
 
 
+def write_size_fixture(path):
+    # Four independently sized families. Adjacent cell lengths differ by
+    # 0.006, second neighbours by 0.012, and all bond distances stay fixed.
+    families = [(8, 11), (12, 72), (16, 4774), (32, 2652)]
+    with path.open("w") as stream:
+        for n, count in families:
+            atoms = [("Li", a % 4, (a // 4) % 4, a // 16) for a in range(n)]
+            template = frame(atoms, cell='Lattice="SIDE 0 0 0 10 0 0 0 10"',
+                             forces=True, labels='energy=-1 stress="0 0 0 0 0 0 0 0 0"')
+            for i in range(count):
+                stream.write(template.replace("SIDE", str(10 + i*.006)))
+    return families
+
+
 class DatasetCardTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -43,10 +57,106 @@ class DatasetCardTests(unittest.TestCase):
             return (BASE[0], ("H", 1 + dx, 0, 0), BASE[2])
         frames = [BASE, BASE, BASE[::-1], rigid, shifted(.006), shifted(.03)]
         stats = self.card("".join(frame(a) for a in frames))["duplicates"]
-        self.assertEqual(stats["exact_pairs"], 3)
+        self.assertEqual(stats["byte_identical_pairs"], 3)
         self.assertEqual(stats["tolerance"], .01)
         self.assertEqual(stats["pairs_below_tolerance"], 10)
         self.assertEqual(stats["near_only_pairs"], 7)
+
+        self.assertEqual(stats["exact_hash_classes"], [[0, 1, 2]])
+        self.assertEqual([row[:2] for row in stats["near_pairs"]],
+                         [[i, j] for i in range(5) for j in range(i+1, 5)])
+        self.assertAlmostEqual(stats["near_pairs"][3][2], .006)
+        self.assertFalse(stats["near_pairs_truncated"])
+
+    def test_pair_cap_preserves_counts_and_merges(self):
+        data = frame() * 145
+        stats = self.card(data)["duplicates"]
+        self.assertEqual(stats["pairs_below_tolerance"], 145*144//2)
+        self.assertEqual(stats["byte_identical_pairs"], stats["pairs_below_tolerance"])
+        self.assertTrue(stats["near_pairs_truncated"])
+        self.assertEqual(len(stats["near_pairs"]), 10000)
+        self.assertEqual(stats["exact_hash_classes"], [list(range(145))])
+
+    def test_noncontiguous_family_merge_and_block_support(self):
+        records = []
+        for length, count in [(10, 20), (12, 40), (10.08, 20), (14, 1)]:
+            records.extend([frame(cell=f'Lattice="{length} 0 0 0 10 0 0 0 10"')] * count)
+        groups = self.card("".join(records), "--pair-limit", 0)["grouping"]
+        self.assertEqual(groups["group_id"], [0]*20 + [1]*40 + [2]*20 + [3])
+        self.assertEqual(groups["group_id_merged"], [0]*20 + [1]*40 + [0]*20 + [2])
+        self.assertEqual(groups["group_count_merged"], 3)
+        self.assertEqual(groups["size_histogram"], {"1": 1, "20": 2, "40": 1})
+        block = groups["block_structure"]
+        self.assertEqual(block["period"]["value"], 20)
+        self.assertEqual((block["supporting_groups"], block["supporting_frames"]), (3, 80))
+
+    def test_cross_size_periodic_neighbours_include_self_images(self):
+        one = (("Li", 0, 0, 0),)
+        base = frame(one, 'Lattice="3 0 0 0 3 0 0 0 3"')
+        repeat = frame(one + (("Li", 3, 0, 0),), 'Lattice="6 0 0 0 3 0 0 0 3"')
+        other = frame(one + (("Li", 1, 1, 1),), 'Lattice="6 0 0 0 3 0 0 0 3"')
+        card = self.card(base + other + repeat + base)
+        stats = card["duplicates"]
+        self.assertEqual(stats["cross_size_pairs_below_tolerance"], 2)
+        self.assertEqual(stats["cross_size_pairs"], [[0, 2, 0.0], [2, 3, 0.0]])
+        self.assertEqual(stats["pairs_below_tolerance"], 1)
+        self.assertEqual(card["grouping"]["group_id_merged"], [0, 0, 0, 0])
+
+        capped = self.card(base + other + repeat + base, "--pair-limit", 0)
+        self.assertEqual(capped["duplicates"]["cross_size_pairs"], [])
+        self.assertTrue(capped["duplicates"]["cross_size_pairs_truncated"])
+        self.assertEqual(capped["duplicates"]["cross_size_pairs_below_tolerance"], 2)
+        self.assertEqual(capped["grouping"]["group_id_merged"], card["grouping"]["group_id_merged"])
+
+    def test_cross_size_channels_are_species_resolved(self):
+        primitive = (("H", 0, 0, 0), ("Li", 1, 0, 0))
+        repeat = primitive + tuple((s, x+3, y, z) for s, x, y, z in primitive)
+        swapped = repeat[:2] + (("Li", 3, 0, 0), ("H", 4, 0, 0))
+        lattice = 'Lattice="6 0 0 0 5 0 0 0 5"'
+        data = (frame(primitive, 'Lattice="3 0 0 0 5 0 0 0 5"')
+                + frame(repeat, lattice) + frame(swapped, lattice))
+        self.assertEqual(self.card(data)["duplicates"]["cross_size_pairs"], [[0, 1, 0.]])
+
+    def test_unimodular_change_of_lattice_basis(self):
+        stats = self.card(frame() + frame(cell='Lattice="10 10 0 0 10 0 0 0 10"'))["duplicates"]
+        self.assertEqual(stats["byte_identical_pairs"], 0)
+        self.assertEqual(stats["pairs_below_tolerance"], 1)
+        self.assertAlmostEqual(stats["near_pairs"][0][2], 0.)
+
+    def test_mixed_pbc_retains_periodic_sublattice(self):
+        atom = (("H", 0, 0, 0),)
+        data = (frame(atom, 'Lattice="3 0 0 0 10 0 0 0 15"', pbc="T F F")
+                + frame(atom, 'Lattice="10 0 0 0 3 0 0 0 15"', pbc="T F F"))
+        self.assertEqual(self.card(data)["duplicates"]["pairs_below_tolerance"], 0)
+
+    def test_redundant_inactive_vectors(self):
+        cell = 'Lattice="3 0 0 6 0 0 0 0 0"'
+        atom = (("H", 0, 0, 0),)
+        stats = self.card(frame(atom, cell, pbc="T F F")*2)["duplicates"]
+        self.assertEqual(stats["byte_identical_pairs"], 1)
+
+    def test_label_sources_audit_binding_and_missing_pbc(self):
+        data = frame(labels="energy=-1 free_energy=-1") + frame(labels="REF_energy=-2", pbc=None)
+        card = self.card(data)
+        self.assertEqual(card["labels"]["energy"]["source_keys"], {"energy": 1, "REF_energy": 1})
+        self.assertEqual(card["labels"]["free_energy"]["source_keys"], {"free_energy": 1})
+        self.assertEqual(card["cell"]["lattice_without_pbc_frames"], 1)
+        audit = self.root / "audit.json"
+        for payload in ({}, {"files": {}}, {"files": [{}]}, {"files": [{"sha256": "wrong"}]}):
+            audit.write_text(json.dumps(payload))
+            with self.assertRaisesRegex(ValueError, "audit"):
+                dataset_card.build_card(self.path, audit=audit)
+
+    def test_strict_metadata(self):
+        path = self.root / "meta.yaml"
+        for data in ("phase:\n  - key: value\n", "misspelling: some value\n"):
+            path.write_text(data)
+            with self.assertRaises(ValueError):
+                dataset_card.metadata(path)
+        path.write_text('redistribution_status: unknown\nphase:\n  - "phase: solid"\n')
+        notes = self.card(frame(), "--meta", path)["provenance"]
+        self.assertEqual(notes["redistribution_status"], {"value": None, "source": "missing_meta"})
+        self.assertEqual(notes["phase"]["value"], ["phase: solid"])
 
     def test_rotated_skew_cell_and_periodic_images(self):
         cell = 'Lattice="4 0 0 1 3 0 0 .5 4"'
@@ -55,7 +165,7 @@ class DatasetCardTests(unittest.TestCase):
                       for i, (s, x, y, z) in enumerate(BASE))
         data = frame(cell=cell) + frame(atoms, rotated) + frame(atoms, rotated, pbc="F F F")
         stats = self.card(data)["duplicates"]
-        self.assertEqual(stats["exact_pairs"], 0)
+        self.assertEqual(stats["byte_identical_pairs"], 0)
         self.assertEqual(stats["near_only_pairs"], 1)
 
     def test_scalar_pbc_and_nonempty_identifier_alias(self):
@@ -178,20 +288,17 @@ class DatasetCardTests(unittest.TestCase):
         self.assertEqual(outs[0], outs[1])
 
     def test_7509_distinct_frames(self):
-        # Four independently sized families. Adjacent cell lengths differ by
-        # 0.006, second neighbours by 0.012, and all bond distances stay fixed.
-        families = [(8, 11), (12, 72), (16, 4774), (32, 2652)]
-        with self.path.open("w") as stream:
-            for n, count in families:
-                atoms = [("Li", a % 4, (a // 4) % 4, a // 16) for a in range(n)]
-                template = frame(atoms, cell='Lattice="SIDE 0 0 0 10 0 0 0 10"',
-                                 forces=True, labels='energy=-1 stress="0 0 0 0 0 0 0 0 0"')
-                for i in range(count):
-                    stream.write(template.replace("SIDE", str(10 + i*.006)))
+        families = write_size_fixture(self.path)
         card = dataset_card.build_card(self.path)
+        self.assertEqual(card["cell"]["lattice_without_pbc_frames"], 0)
+        self.assertEqual(card["atom_count_distribution"], dict(families))
+        self.assertEqual(card["pbc_distribution"], [
+            {"pattern": {"source": "file", "value": "TTT"}, "frames": 7509, "fraction": 1.0}])
+        self.assertEqual(card["grouping"]["group_count_merged"], len(families))
+        self.assertEqual(card["duplicates"]["cross_size_pairs_below_tolerance"], 0)
         self.assertEqual(card["structure_count"], 7509)
         self.assertEqual(card["atom_count"], sum(n*count for n, count in families))
-        self.assertEqual(card["duplicates"]["exact_pairs"], 0)
+        self.assertEqual(card["duplicates"]["byte_identical_pairs"], 0)
         self.assertEqual(card["duplicates"]["near_only_pairs"], 7509 - len(families))
         self.assertEqual([g["size"] for g in card["grouping"]["groups"]],
                          [count for n, count in families])
