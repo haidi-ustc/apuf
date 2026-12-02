@@ -1,0 +1,639 @@
+{
+  "status": "declaration_only",
+  "files": [
+    {
+      "path": "/home/mvd/dev/pes/data/Li.xyz",
+      "sha256": "26b790601a03dc28a8ff6c334ee0546746519714dbaa11c0b85d15c08ecb1f12",
+      "status": "declaration_only",
+      "groups": [
+        {
+          "composition": {
+            "Li": 32
+          },
+          "frames": 2652,
+          "frames_used": 2652,
+          "volume_min_A3": 293.60178869322,
+          "volume_max_A3": 879.556247859069,
+          "slope_trace_over_dEdV": 0.6628541154500621,
+          "correlation": 0.9093171663671948,
+          "volume_trace_correlation": 0.9093171663671968,
+          "volume_span_fraction": 1.0404892310064706,
+          "eligible": true,
+          "calibrated": true,
+          "abstention_reasons": [],
+          "vote": "agree",
+          "votes": {
+            "stress.sign": "tensile_positive",
+            "stress.unit": "eV/A^3",
+            "energy.unit": "eV",
+            "energy.normalization": "total"
+          },
+          "convention": "tensile_positive_eV/A^3",
+          "unit": "eV/A^3",
+          "sign": "tensile_positive",
+          "status": "resolved",
+          "issues": [],
+          "energy_basis": "declared energy scale converted to total eV",
+          "volume_basis": "abs(det(row-vector cell)) in A^3",
+          "virial_hypothesis": {
+            "slope": 0.001860079101724316,
+            "correlation": 0.8497370693901816,
+            "compatible": false,
+            "failure": null
+          },
+          "vote_slope": 0.6628541154500621,
+          "vote_correlation": 0.9093171663671948,
+          "unit_discriminator": {
+            "raw_slope_magnitude": 0.6628541154500621,
+            "geometric_boundaries": [
+              0.0790032222500023,
+              12.657711565682005,
+              506.65273355999045,
+              5066.527335599905
+            ],
+            "candidate": "eV/A^3"
+          },
+          "eos_consistency": {
+            "expected_slope": 1.0,
+            "slope_over_expected": 0.6628541154500621,
+            "relative_deviation": -0.3371458845499379,
+            "estimator_limit": "The quadratic E(V) fit across a volume range estimates derivatives. Its slope can be biased by anharmonicity and structural changes; unit discrimination does not validate local dE/dV."
+          },
+          "tested_normalization": "total",
+          "alternate_normalization_slope": 0.02071419110781444,
+          "slopes_by_energy_unit_at_tested_normalization": {
+            "eV": 0.6628541154500621,
+            "meV": 662.8541154500621,
+            "Hartree": 0.02435943944413314
+          }
+        },
+        {
+          "composition": {
+            "Li": 16
+          },
+          "frames": 4774,
+          "frames_used": 4774,
+          "volume_min_A3": 134.44342346274152,
+          "volume_max_A3": 659.6940068783316,
+          "slope_trace_over_dEdV": 0.7014375851223027,
+          "correlation": 0.8302356189232233,
+          "volume_trace_correlation": 0.8302356189232261,
+          "volume_span_fraction": 1.8995994648967036,
+          "eligible": false,
+          "calibrated": true,
+          "abstention_reasons": [
+            "absolute fit correlation below 0.9 or unavailable"
+          ],
+          "vote": "abstain",
+          "votes": {},
+          "convention": "tensile_positive_eV/A^3",
+          "unit": "eV/A^3",
+          "sign": "tensile_positive",
+          "status": "insufficient",
+          "issues": [],
+          "energy_basis": "declared energy scale converted to total eV",
+          "volume_basis": "abs(det(row-vector cell)) in A^3",
+          "virial_hypothesis": {
+            "slope": 0.004050317807529041,
+            "correlation": 0.784069663827551,
+            "compatible": false,
+            "failure": null
+          },
+          "vote_slope": 0.7014375851223027,
+          "vote_correlation": 0.8302356189232233,
+          "unit_discriminator": {
+            "raw_slope_magnitude": 0.7014375851223027,
+            "geometric_boundaries": [
+              0.0790032222500023,
+              12.657711565682005,
+              506.65273355999045,
+              5066.527335599905
+            ],
+            "candidate": "eV/A^3"
+          },
+          "eos_consistency": {
+            "expected_slope": 1.0,
+            "slope_over_expected": 0.7014375851223027,
+            "relative_deviation": -0.2985624148776973,
+            "estimator_limit": "The quadratic E(V) fit across a volume range estimates derivatives. Its slope can be biased by anharmonicity and structural changes; unit discrimination does not validate local dE/dV."
+          },
+          "inherited_claims": {
+            "stress.unit": "eV/A^3",
+            "stress.sign": "tensile_positive"
+          },
+          "inherited": true,
+          "inherited_from": [
+            {
+              "Li": 32
+            }
+          ]
+        },
+        {
+          "composition": {
+            "Li": 12
+          },
+          "frames": 72,
+          "frames_used": 72,
+          "volume_min_A3": 312.16310317562846,
+          "volume_max_A3": 472.9860302141725,
+          "slope_trace_over_dEdV": 2.182307748565188,
+          "correlation": 0.2185869248516258,
+          "volume_trace_correlation": -0.21858692485162576,
+          "volume_span_fraction": 0.39916894649125373,
+          "eligible": false,
+          "calibrated": true,
+          "abstention_reasons": [
+            "absolute fit correlation below 0.9 or unavailable"
+          ],
+          "vote": "abstain",
+          "votes": {},
+          "convention": "tensile_positive_eV/A^3",
+          "unit": "eV/A^3",
+          "sign": "tensile_positive",
+          "status": "insufficient",
+          "issues": [],
+          "energy_basis": "declared energy scale converted to total eV",
+          "volume_basis": "abs(det(row-vector cell)) in A^3",
+          "virial_hypothesis": {
+            "slope": 0.006285288793298475,
+            "correlation": 0.36241764409861005,
+            "compatible": false,
+            "failure": null
+          },
+          "vote_slope": 2.182307748565188,
+          "vote_correlation": 0.2185869248516258,
+          "unit_discriminator": {
+            "raw_slope_magnitude": 2.182307748565188,
+            "geometric_boundaries": [
+              0.0790032222500023,
+              12.657711565682005,
+              506.65273355999045,
+              5066.527335599905
+            ],
+            "candidate": "eV/A^3"
+          },
+          "eos_consistency": {
+            "expected_slope": 1.0,
+            "slope_over_expected": 2.182307748565188,
+            "relative_deviation": 1.1823077485651878,
+            "estimator_limit": "The quadratic E(V) fit across a volume range estimates derivatives. Its slope can be biased by anharmonicity and structural changes; unit discrimination does not validate local dE/dV."
+          },
+          "inherited_claims": {
+            "stress.unit": "eV/A^3",
+            "stress.sign": "tensile_positive"
+          },
+          "inherited": true,
+          "inherited_from": [
+            {
+              "Li": 32
+            }
+          ]
+        },
+        {
+          "composition": {
+            "Li": 8
+          },
+          "frames": 11,
+          "frames_used": 11,
+          "volume_min_A3": 231.70028242848522,
+          "volume_max_A3": 320.37896831532635,
+          "slope_trace_over_dEdV": -0.09518386856265738,
+          "correlation": -0.5805800996838945,
+          "volume_trace_correlation": 0.5805800996838943,
+          "volume_span_fraction": 0.3150073479816214,
+          "eligible": false,
+          "calibrated": true,
+          "abstention_reasons": [
+            "fewer than 30 usable frames",
+            "absolute fit correlation below 0.9 or unavailable"
+          ],
+          "vote": "abstain",
+          "votes": {},
+          "convention": "compressive_positive_eV/A^3",
+          "unit": "eV/A^3",
+          "sign": "tensile_positive",
+          "status": "insufficient",
+          "issues": [],
+          "energy_basis": "declared energy scale converted to total eV",
+          "volume_basis": "abs(det(row-vector cell)) in A^3",
+          "virial_hypothesis": {
+            "slope": -0.00048792066550080147,
+            "correlation": -0.5601073654292542,
+            "compatible": false,
+            "failure": null
+          },
+          "vote_slope": -0.09518386856265738,
+          "vote_correlation": -0.5805800996838945,
+          "unit_discriminator": {
+            "raw_slope_magnitude": 0.09518386856265738,
+            "geometric_boundaries": [
+              0.0790032222500023,
+              12.657711565682005,
+              506.65273355999045,
+              5066.527335599905
+            ],
+            "candidate": "eV/A^3"
+          },
+          "eos_consistency": {
+            "expected_slope": 1.0,
+            "slope_over_expected": -0.09518386856265738,
+            "relative_deviation": -1.0951838685626574,
+            "estimator_limit": "The quadratic E(V) fit across a volume range estimates derivatives. Its slope can be biased by anharmonicity and structural changes; unit discrimination does not validate local dE/dV."
+          },
+          "inherited_claims": {
+            "stress.unit": "eV/A^3",
+            "stress.sign": "tensile_positive"
+          },
+          "inherited": true,
+          "inherited_from": [
+            {
+              "Li": 32
+            }
+          ]
+        }
+      ],
+      "issues": [],
+      "conversion": {
+        "energy": {
+          "key": "energy",
+          "unit": "eV",
+          "normalization": "total",
+          "factor_to_eV": 1.0
+        },
+        "forces": {
+          "key": "forces",
+          "unit": "eV/A",
+          "unit_basis": "declaration_only",
+          "atom_order": null,
+          "factor_to_eV_per_A": 1.0
+        },
+        "stress": {
+          "key": "stress",
+          "unit": "eV/A^3",
+          "sign": "tensile_positive",
+          "order": "symmetric_3x3",
+          "order_basis": "declaration_only",
+          "shear_factor": 1,
+          "shear_factor_basis": "declaration_only",
+          "voigt_order": null,
+          "factor_to_tensile_eV_per_A3": 1.0
+        },
+        "cell": {
+          "handedness": "right"
+        }
+      },
+      "evidence": {
+        "geometry": "raw lattice rows vs ASE cell, signed determinant and absolute volume, ASE PBC flags",
+        "energy": "raw E and E/N are descriptive. Eligible EOS curvature compares the declared and alternate normalization; a separately identified reference-energy interval can also discriminate them.",
+        "forces": "stored per-atom property width, raw magnitudes, identity and force arrays vs ASE; units from header",
+        "stress": "raw symmetry before ASE packing, independently stored six-vector when available, source declarations",
+        "hydrostatic": "src.stress_convention.stress_volume_consistency, log-scale unit discriminator and separate slope-ratio diagnostic",
+        "source_units": "ASE readback and plausible magnitudes alone cannot calibrate physical units"
+      },
+      "declaration": {
+        "path": "/home/mvd/dev/pes/APUF-Lite/reports/li_label_declaration.json",
+        "id": "li-dataset-label-conventions-v2",
+        "sha256": "10b62a45a21a053c0ec05075af34d5ef479639c2c23004754359444485cbb0a7",
+        "source_sha256": "26b790601a03dc28a8ff6c334ee0546746519714dbaa11c0b85d15c08ecb1f12",
+        "declared": {
+          "energy": {
+            "unit": "eV",
+            "normalization": "total"
+          },
+          "force": {
+            "unit": "eV/Angstrom",
+            "components": "xyz, one vector per atom, in file atom order"
+          },
+          "stress": {
+            "unit": "eV/Angstrom^3",
+            "sign": "tensile-positive",
+            "layout": "symmetric 3x3 written as nine numbers in the extxyz header; transpose unobservable",
+            "shear": "tensor components (each off-diagonal counted as written, not doubled)"
+          },
+          "cell": {
+            "unit": "Angstrom",
+            "convention": "row-vector"
+          }
+        },
+        "evidence": [
+          "docs/DATA_PIPELINE_MATTERSIM_V061.md:34 - the pipeline converts ASE stress from eV/Angstrom^3 to GPa only for the MatterSim dataloader; APUF training keeps eV/Angstrom^3.",
+          "docs/FORCE_STRESS_TRAINING.md:43 - test_li_labels_are_tensile_positive_eV_per_A3 fits E(V) on examples/Li.xyz (63 frames) and regresses tr(sigma)/3 on dE/dV: slope 1.06, correlation 0.98, i.e. labels share the model's sign and units.",
+          "This declaration is written by the driver from those two source documents plus the dataset's provenance (same pipeline, same file family). It is a source declaration, not a measurement: the audit must corroborate it independently and veto it when the measurement disagrees."
+        ],
+        "limits": [
+          "The file declares no units of its own; this record is the declaration the audit consumes, and the audit must still fail if the measurement contradicts it.",
+          "Upstream atom ordering inside the original trajectory cannot be verified from the extxyz file; only shape consistency with the per-frame atom count is checked.",
+          "Shear factor and tensor layout cannot be validated from a symmetric nine-entry tensor; the audit should report them as declaration_only, not resolved.",
+          "The stress unit and sign are independently testable through the E(V) curvature comparison; the energy unit and normalization through the same fit and through the per-atom curvature scale."
+        ]
+      },
+      "declared_fields": {
+        "energy.unit": "eV",
+        "force.unit": "eV/A",
+        "stress.unit": "eV/A^3",
+        "cell.unit": "A",
+        "energy.normalization": "total",
+        "stress.sign": "tensile_positive",
+        "stress.layout": "symmetric_3x3",
+        "force.atom_order": "stored_atom_rows",
+        "stress.shear_factor": 1
+      },
+      "summary": {
+        "complete_frames": 7509,
+        "label_counts": {
+          "energy": 7509,
+          "forces": 7509,
+          "stress": 7509
+        },
+        "raw_energy": {
+          "count": 7509,
+          "nan": 0,
+          "inf": 0,
+          "min": -60.99589497,
+          "max": -3.85132108,
+          "mean": -37.42641574290186,
+          "median": -30.33114297,
+          "std": 15.837439857015724
+        },
+        "raw_energy_divided_by_n": {
+          "count": 7509,
+          "nan": 0,
+          "inf": 0,
+          "min": -1.9061217178125,
+          "max": -0.2407075675,
+          "mean": -1.7197979202041578,
+          "median": -1.8596091046875,
+          "std": 0.3561384517933733
+        },
+        "total_energy_eV": {
+          "count": 7509,
+          "nan": 0,
+          "inf": 0,
+          "min": -60.99589497,
+          "max": -3.85132108,
+          "mean": -37.42641574290186,
+          "median": -30.33114297,
+          "std": 15.837439857015724
+        },
+        "per_atom_energy_eV": {
+          "count": 7509,
+          "nan": 0,
+          "inf": 0,
+          "min": -1.9061217178125,
+          "max": -0.2407075675,
+          "mean": -1.7197979202041578,
+          "median": -1.8596091046875,
+          "std": 0.3561384517933733
+        },
+        "atom_count_histogram": {
+          "32": 2652,
+          "16": 4774,
+          "12": 72,
+          "8": 11
+        },
+        "pbc_histogram": {
+          "T T T": 7509
+        }
+      },
+      "field_verdicts": {
+        "stress.sign": {
+          "status": "resolved",
+          "declared": "tensile_positive",
+          "measured": {
+            "votes": [
+              {
+                "composition": {
+                  "Li": 32
+                },
+                "frames": 2652,
+                "slope": 0.6628541154500621,
+                "correlation": 0.9093171663671948,
+                "measured": "tensile_positive"
+              }
+            ],
+            "abstaining_groups": 3
+          },
+          "reason": "Eligible calibrated hydrostatic votes agree with the source declaration",
+          "allow_source_votes": false
+        },
+        "stress.unit": {
+          "status": "resolved",
+          "declared": "eV/A^3",
+          "measured": {
+            "votes": [
+              {
+                "composition": {
+                  "Li": 32
+                },
+                "frames": 2652,
+                "slope": 0.6628541154500621,
+                "correlation": 0.9093171663671948,
+                "measured": "eV/A^3"
+              }
+            ],
+            "abstaining_groups": 3
+          },
+          "reason": "Eligible calibrated hydrostatic votes agree with the source declaration",
+          "allow_source_votes": false
+        },
+        "energy.normalization": {
+          "status": "resolved",
+          "declared": "total",
+          "measured": {
+            "finite_frames": 7509,
+            "frames": 7509,
+            "raw_energy": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": -60.99589497,
+              "max": -3.85132108,
+              "mean": -37.42641574290186,
+              "median": -30.33114297,
+              "std": 15.837439857015724
+            },
+            "raw_divided_by_n": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": -1.9061217178125,
+              "max": -0.2407075675,
+              "mean": -1.7197979202041578,
+              "median": -1.8596091046875,
+              "std": 0.3561384517933733
+            },
+            "per_atom_eV": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": -1.9061217178125,
+              "max": -0.2407075675,
+              "mean": -1.7197979202041578,
+              "median": -1.8596091046875,
+              "std": 0.3561384517933733
+            },
+            "reference_frames": 0,
+            "total_in_range": 0,
+            "per_atom_in_range": 0,
+            "declared_normalization_out_of_range": 0,
+            "decisive_reference_frames": 0,
+            "eligible_normalization_votes": [
+              "total"
+            ]
+          },
+          "reason": "E/N magnitude or competing total and per-atom slopes corroborate the normalization",
+          "allow_source_votes": false
+        },
+        "energy.unit": {
+          "status": "resolved",
+          "declared": "eV",
+          "measured": {
+            "finite_frames": 7509,
+            "frames": 7509,
+            "raw_energy": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": -60.99589497,
+              "max": -3.85132108,
+              "mean": -37.42641574290186,
+              "median": -30.33114297,
+              "std": 15.837439857015724
+            },
+            "raw_divided_by_n": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": -1.9061217178125,
+              "max": -0.2407075675,
+              "mean": -1.7197979202041578,
+              "median": -1.8596091046875,
+              "std": 0.3561384517933733
+            },
+            "per_atom_eV": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": -1.9061217178125,
+              "max": -0.2407075675,
+              "mean": -1.7197979202041578,
+              "median": -1.8596091046875,
+              "std": 0.3561384517933733
+            },
+            "reference_frames": 0,
+            "total_in_range": 0,
+            "per_atom_in_range": 0,
+            "declared_normalization_out_of_range": 0,
+            "decisive_reference_frames": 0,
+            "compatible_stress_scale_votes": 1,
+            "curvature_evidence": [
+              {
+                "composition": {
+                  "Li": 32
+                },
+                "slope": 0.6628541154500621,
+                "alternate_normalization_slope": 0.02071419110781444
+              }
+            ],
+            "corroborating_corrected_normalization_groups": 0,
+            "alternate_unit_measurements": []
+          },
+          "reason": "Relative to the declared stress and length units, an eligible E(V) slope identifies the energy scale.",
+          "allow_source_votes": false
+        },
+        "force.unit": {
+          "status": "declaration_only",
+          "declared": "eV/A",
+          "measured": {
+            "shape_N_by_3_frames": 7509,
+            "finite_magnitude_frames": 7509,
+            "reader_agrees_frames": 7509,
+            "max_norm_raw": 3.172888391631354,
+            "max_norm_eV_per_A_under_declaration": 3.172888391631354
+          },
+          "reason": "Stored and ASE force magnitudes come from the same numbers. The absolute unit has no independent calibration."
+        },
+        "force.atom_order": {
+          "declared": "stored_atom_rows",
+          "measured": {
+            "frames": 7509,
+            "reader_agrees_frames": 7509,
+            "matching_independent_id_frames": 0,
+            "identity_mismatch_frames": 0
+          },
+          "status": "unverifiable",
+          "reason": "Force readback and atom properties alone cannot identify the upstream force assignment"
+        },
+        "stress.layout": {
+          "status": "declaration_only",
+          "declared": "symmetric_3x3",
+          "measured": {
+            "stored_widths": {
+              "9": 7509
+            },
+            "symmetric_matrices": 7509,
+            "ase_matches": 7509,
+            "compared_independent_six_vectors": 0,
+            "six_vector_conflicts": 0,
+            "max_abs_asymmetry": 0.0,
+            "max_abs_ase_packing_error": 0.0
+          },
+          "reason": "Symmetry and raw/ASE agreement are representation checks; no independent axis-distinguishing six-vector corroborates every stored layout."
+        },
+        "stress.shear_factor": {
+          "status": "declaration_only",
+          "declared": 1,
+          "measured": {
+            "compared_frames": 0,
+            "distinguishable_nonzero_frames": 0,
+            "disagreeing_frames": 0,
+            "independent_six_vectors": 0,
+            "max_abs_error_by_factor": {
+              "1": null,
+              "2": null
+            }
+          },
+          "reason": "A distinguishable independent six-vector is absent. ASE packs the same stored components and cannot test their physical shear scale."
+        },
+        "cell.handedness": {
+          "status": "resolved",
+          "declared": null,
+          "measured": {
+            "handedness": "right",
+            "determinant": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": 134.44342346274146,
+              "max": 879.5562478590683,
+              "mean": 378.9620232716823,
+              "median": 319.97144131727964,
+              "std": 162.740517646657
+            },
+            "positive": 7509,
+            "negative": 0,
+            "zero": 0,
+            "ase_determinants": {
+              "count": 7509,
+              "nan": 0,
+              "inf": 0,
+              "min": 134.44342346274146,
+              "max": 879.5562478590683,
+              "mean": 378.9620232716823,
+              "median": 319.97144131727964,
+              "std": 162.740517646657
+            },
+            "ase_determinant_matches": 7509
+          },
+          "reason": "Handedness is directly observable from the signed determinants",
+          "declaration_basis": "signed determinant of ordered Lattice vectors"
+        }
+      },
+      "data_issues": [],
+      "limitations": [
+        "7509 frame(s): Repeated magmoms values cannot verify the upstream ordering"
+      ]
+    }
+  ],
+  "issues": []
+}
