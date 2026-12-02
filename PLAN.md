@@ -506,6 +506,23 @@ Report at minimum:
 
 Pass when the Li benchmark is reproducible and at least one grouped split is available. Multi-element development must not begin with an undocumented or leaky dataset.
 
+**Gate 2 status (driver, 2026-12-02): CLOSED.** A leak-free grouped split exists
+(`results/s19/grouped`, 6 007 / 751 / 751, zero group and zero cross-size crossings, per-element
+train-only references) and every metric in §6.4 is computed by `tools/evaluate.py` with declared units and
+denominators. Two limitations are recorded rather than fixed: the Li set contains 3 270 exact supercell
+duplicate pairs (the old sequential split leaked 378 of them, 43 into its 751-frame test set), and the
+grouped holdouts cannot reproduce the training variance at a 10 % holdout with intact families, so the
+split guard refuses by default and the working split is marked `--allow-unrepresentative`.
+
+**Reprioritisation (driver, 2026-12-02, owner instruction):** dataset work stops here. No further split
+regimes, cards or audits until a force/stress improvement exists that needs a new measurement. The
+immediate deliverable is a **fair three-model comparison** (APUF-Invariant, MatterSim M3GNet, CHGNet) on
+the single common split `results/s19/grouped`, with matched budget (40 epochs, ≤1 500 steps/epoch, batch 8,
+seed 42), matched parameter scale (80.6k / 75.6k / 72.7k), matched metric definitions (per-atom energy MAE,
+force component MAE, 9-entry stress MAE in eV/Å³ and GPa) and the same fixed test file for all three.
+Multi-seed work is required for any claim of an improvement; single-seed numbers may only be reported as
+baselines with their seed named.
+
 ---
 
 ## 7. Phase 3 — diagnose and improve force/stress accuracy
