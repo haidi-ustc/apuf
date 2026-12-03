@@ -6,7 +6,8 @@ import numpy as np
 import torch
 
 from contract_helpers import (ContractCase, INVARIANCE_ATOL, PARITY_TOL, RC, assert_efs,
-                              evaluate, reference, rows, single_thread, small_model, structure)
+                              evaluate, reference, rows, single_thread, small_model, structure,
+                              contract_model)
 from src.neighbors import (CachedNeighborGraph, build_neighbor_graph,
                            build_neighbor_graph_with_info, edge_rows,
                            float32_distance_error_bound, precision_safe_skin)
@@ -17,6 +18,7 @@ class GeometryContract(ContractCase):
     def setUpClass(cls):
         single_thread(cls)
         cls.model = small_model(1501)
+        cls.parity_model = contract_model(1501)
 
     def builders(self, atoms, cutoff, skin=0.0):
         yield build_neighbor_graph(atoms, cutoff, skin)
@@ -275,12 +277,13 @@ class GeometryContract(ContractCase):
             self.assertEqual(cache.rebuild_count, count + 1)
 
     def test_random_dense_sparse(self):
-        """40 independent cells; hidden=8, rank=2, radial_channels=2, all features enabled."""
+        """40 independent cells; default hidden=8, rank=2, radial_channels=2, all features enabled,
+        or the architecture of $APUF_CONTRACT_CKPT (stage v0.7.3 I4)."""
         for index in range(40):
             seed = 15100 + index
             atoms = structure(seed, ("orthogonal", "skew", "partial")[index % 3],
                               count=2 + index % 5)
             with self.case(seed, atoms):
-                dense = evaluate(self.model, atoms, dense=True)
+                dense = evaluate(self.parity_model, atoms, dense=True)
                 for graph in self.builders(atoms, RC):
-                    assert_efs(evaluate(self.model, atoms, graph), dense, PARITY_TOL, PARITY_TOL)
+                    assert_efs(evaluate(self.parity_model, atoms, graph), dense, PARITY_TOL, PARITY_TOL)

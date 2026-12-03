@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — stage v0.7.3 infrastructure (plan v2 I1–I6; no model or default changes)
+
+- I1: `tools/diagnose_v071.py grad-balance` reports per-term weighted gradient norms, cosines, F/S and F/E ratios, clip fraction and the implied equal-norm stress weight on a seeded train-only panel (`docs/GRADIENT_BALANCE.md`).
+- I2: `train_apuf.py` logs per-epoch clip fraction and pre-clip norm and multiplier quantiles (`--clip-stats on|off`, observational; bit-identity test).
+- I3: `tools/constant_baseline.py` gives train-constant denominators on named splits only. `eval-ckpt --per-frame-out` writes per-frame residual CSVs. `tools/group_bootstrap.py` gives paired CIs that resample the split builder's merged units.
+- I4: invariance, dense/sparse parity and finite-difference contracts take a checkpoint's architecture via `APUF_CONTRACT_CKPT` (fallback: the historical small model).
+- I5: `benchmarks/benchmark_apuf_invariant.py` gains `--hidden/--rank/--radial-channels/--cutoff/--max-z/--config-from-ckpt/--element/--json-out`; defaults unchanged.
+- I6: `benchmarks/compare_three_models.py` forwards `--apuf-angular-species-rank` and `--apuf-cutoff`, records every subprocess argv and checkpoint digest in the run JSON, and runs sealed APUF-only screens without `--test`.
+
 ## v0.7.2 — stress-unit harmonization and three-framework protocol
 
 - Added APUF `--stress-loss-unit GPa`; only the stress residual used in MSE is converted, while metrics remain in eV/A^3 and GPa.

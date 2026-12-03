@@ -47,11 +47,13 @@ def normalize_row(name, params, wall, metrics, details):
     }
 
 
-def main():
+def build_parser():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--train",required=True)
     ap.add_argument("--valid",required=True)
-    ap.add_argument("--test",required=True)
+    ap.add_argument("--test",default=None,
+                    help="fixed test split; omit for a sealed screening run (APUF only: requires "
+                         "--skip-mattersim and --skip-chgnet, and no test file is passed to the trainer)")
     ap.add_argument("--epochs",type=int,default=10)
     ap.add_argument("--max-steps-per-epoch",type=int,default=1000)
     ap.add_argument("--batch-size",type=int,default=8)
@@ -67,29 +69,97 @@ def main():
     ap.add_argument("--skip-mattersim",action="store_true")
     ap.add_argument("--skip-chgnet",action="store_true")
     ap.add_argument("--neighbor-skin",type=float,default=0.5)
-    ap.add_argument("--common-force-weight",type=float,default=1.0)
-    ap.add_argument("--common-stress-weight",type=float,default=0.1)
+    ap.add_argument("--common-force-weight",type=float,default=1.0,
+                    help="force loss weight forwarded to all three models")
+    ap.add_argument("--common-stress-weight",type=float,default=0.1,
+                    help="stress loss weight (GPa^2 MSE) forwarded to all three models")
     ap.add_argument("--apuf-grad-clip",type=float,default=1.0)
     ap.add_argument("--apuf-hidden",type=int,default=64)
     ap.add_argument("--apuf-rank",type=int,default=8)
     ap.add_argument("--apuf-radial-channels",type=int,default=4)
+    ap.add_argument("--apuf-angular-species-rank",type=int,default=4,
+                    help="forwarded as train_apuf.py --angular-species-rank (trainer default 4)")
+    ap.add_argument("--apuf-cutoff",type=float,default=5.0,
+                    help="forwarded as train_apuf.py --cutoff (trainer default 5.0)")
     ap.add_argument("--mattersim-units",type=int,default=36)
     ap.add_argument("--chgnet-dim",type=int,default=40)
     ap.add_argument("--chgnet-n-conv",type=int,default=2)
-    a=ap.parse_args()
+    return ap
+
+
+def apuf_command(a, train, valid, test, ckpt):
+    """train_apuf.py argv. Every architecture and loss flag is explicit so the run JSON
+    reproduces the row; the forwarded defaults equal train_apuf.py's own defaults."""
+    cmd=[str(ROOT/"train_apuf.py"),"--train",str(train),"--valid",str(valid)]
+    if test is not None:
+        cmd+=["--test",str(test)]
+    cmd+=[
+        "--epochs",str(a.epochs),"--max-steps-per-epoch",str(a.max_steps_per_epoch),
+        "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
+        "--hidden",str(a.apuf_hidden),"--rank",str(a.apuf_rank),
+        "--radial-channels",str(a.apuf_radial_channels),
+        "--angular-species-rank",str(a.apuf_angular_species_rank),
+        "--cutoff",str(a.apuf_cutoff),
+        "--lambda-energy","1.0","--lambda-force",str(a.common_force_weight),
+        "--lambda-stress",str(a.common_stress_weight),"--stress-loss-unit","GPa",
+        "--stress-per-batch",str(a.batch_size),"--grad-clip",str(a.apuf_grad_clip),
+        "--tf32","off","--neighbor-backend","sparse","--neighbor-skin",str(a.neighbor_skin),
+        "--out",str(ckpt),
+    ]
+    return cmd
+
+
+def mattersim_command(a, train, valid, test, out):
+    return [
+        str(ROOT/"benchmarks/compare_mattersim_scratch.py"),
+        "--train",str(train),"--valid",str(valid),"--test",str(test),
+        "--epochs",str(a.epochs),"--max-steps",str(a.max_steps_per_epoch),
+        "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
+        "--units",str(a.mattersim_units),
+        "--force-loss-ratio",str(a.common_force_weight),
+        "--stress-loss-ratio",str(a.common_stress_weight),
+        "--out",str(out),
+    ]
+
+
+def chgnet_command(a, train, valid, test, out):
+    return [
+        str(ROOT/"benchmarks/compare_chgnet_scratch.py"),
+        "--train",str(train),"--valid",str(valid),"--test",str(test),
+        "--epochs",str(a.epochs),"--max-steps-per-epoch",str(a.max_steps_per_epoch),
+        "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
+        "--dim",str(a.chgnet_dim),"--n-conv",str(a.chgnet_n_conv),
+        "--force-loss-ratio",str(a.common_force_weight),
+        "--stress-loss-ratio",str(a.common_stress_weight),
+        "--out",str(out),
+    ]
+
+
+def _sha256(path):
+    import hashlib
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def main(argv=None):
+    ap=build_parser()
+    a=ap.parse_args(argv)
     if a.epochs<1 or a.batch_size<1 or a.max_steps_per_epoch<0:
         ap.error("epochs/batch-size must be >=1 and max-steps-per-epoch >=0")
     if min(a.common_force_weight,a.common_stress_weight)<0:
         ap.error("loss weights must be non-negative")
+    if a.test is None and not (a.skip_mattersim and a.skip_chgnet):
+        ap.error("without --test only APUF can run (pass --skip-mattersim --skip-chgnet); "
+                 "the comparator scripts always score a test file")
 
     out=Path(a.out_dir).resolve(); out.mkdir(parents=True,exist_ok=True)
-    train=Path(a.train).resolve(); valid=Path(a.valid).resolve(); test=Path(a.test).resolve()
+    train=Path(a.train).resolve(); valid=Path(a.valid).resolve()
+    test=Path(a.test).resolve() if a.test is not None else None
     for p in (train,valid,test):
-        if not p.exists(): raise FileNotFoundError(p)
+        if p is not None and not p.exists(): raise FileNotFoundError(p)
     steps=a.max_steps_per_epoch
-    if steps==0:
-        # Each framework interprets 0 as full training split.
-        pass
     common={
         "energy":1.0,"force":a.common_force_weight,
         "stress":a.common_stress_weight,"stress_unit":"GPa",
@@ -97,44 +167,33 @@ def main():
         "force_unit":"eV/A","stress_metric_unit":"eV/A^3 and GPa",
         "stress_supervision":"all labelled structures in every batch",
     }
-    rows=[]; timings={}
+    rows=[]; timings={}; commands={}
 
     if not a.skip_apuf:
         apuf_dir=out/"apuf"; apuf_dir.mkdir(exist_ok=True)
         ckpt=apuf_dir/"apuf.pt"
-        cmd=[
-            str(ROOT/"train_apuf.py"),"--train",str(train),"--valid",str(valid),"--test",str(test),
-            "--epochs",str(a.epochs),"--max-steps-per-epoch",str(steps),
-            "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
-            "--hidden",str(a.apuf_hidden),"--rank",str(a.apuf_rank),
-            "--radial-channels",str(a.apuf_radial_channels),
-            "--lambda-energy","1.0","--lambda-force",str(a.common_force_weight),
-            "--lambda-stress",str(a.common_stress_weight),"--stress-loss-unit","GPa",
-            "--stress-per-batch",str(a.batch_size),"--grad-clip",str(a.apuf_grad_clip),
-            "--tf32","off","--neighbor-backend","sparse","--neighbor-skin",str(a.neighbor_skin),
-            "--out",str(ckpt),
-        ]
+        cmd=apuf_command(a,train,valid,test,ckpt)
+        commands["APUF-Invariant"]=[a.python_apuf]+cmd
         elapsed=run_command("APUF",a.python_apuf,cmd,ROOT,apuf_dir/"train.log")
         summary=read_json(apuf_dir/"training_timing.json")
         metrics=summary.get("test_metrics") or {}
         rows.append(normalize_row("APUF-Invariant",summary.get("parameters"),summary.get("training_wall_seconds",elapsed),metrics,
                                   {"summary":str(apuf_dir/"training_timing.json"),
                                    "loss_profile":common,"tf32":"off","neighbor":"sparse",
+                                   "checkpoint":{"path":str(ckpt),"sha256":_sha256(ckpt)},
+                                   "architecture":{"hidden":a.apuf_hidden,"rank":a.apuf_rank,
+                                                   "radial_channels":a.apuf_radial_channels,
+                                                   "angular_species_rank":a.apuf_angular_species_rank,
+                                                   "cutoff":a.apuf_cutoff},
+                                   "grad_clip":a.apuf_grad_clip,
+                                   "test_sealed":test is None,
                                    "checkpoint_selection":"APUF normalized E/F/S validation score"}))
         timings["apuf_process_wall_seconds"]=elapsed
 
     if not a.skip_mattersim:
         ms_out=out/"mattersim.json"
-        cmd=[
-            str(ROOT/"benchmarks/compare_mattersim_scratch.py"),
-            "--train",str(train),"--valid",str(valid),"--test",str(test),
-            "--epochs",str(a.epochs),"--max-steps",str(steps),
-            "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
-            "--units",str(a.mattersim_units),
-            "--force-loss-ratio",str(a.common_force_weight),
-            "--stress-loss-ratio",str(a.common_stress_weight),
-            "--out",str(ms_out),
-        ]
+        cmd=mattersim_command(a,train,valid,test,ms_out)
+        commands["MatterSim M3GNet (scratch)"]=[a.python_mattersim]+cmd
         elapsed=run_command("MatterSim-M3GNet",a.python_mattersim,cmd,ROOT,out/"mattersim.log")
         result=read_json(ms_out)
         rows.append(normalize_row("MatterSim M3GNet (scratch)",result.get("parameters"),
@@ -147,16 +206,8 @@ def main():
 
     if not a.skip_chgnet:
         ch_out=out/"chgnet.json"
-        cmd=[
-            str(ROOT/"benchmarks/compare_chgnet_scratch.py"),
-            "--train",str(train),"--valid",str(valid),"--test",str(test),
-            "--epochs",str(a.epochs),"--max-steps-per-epoch",str(steps),
-            "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
-            "--dim",str(a.chgnet_dim),"--n-conv",str(a.chgnet_n_conv),
-            "--force-loss-ratio",str(a.common_force_weight),
-            "--stress-loss-ratio",str(a.common_stress_weight),
-            "--out",str(ch_out),
-        ]
+        cmd=chgnet_command(a,train,valid,test,ch_out)
+        commands["CHGNet (scratch)"]=[a.python_chgnet]+cmd
         elapsed=run_command("CHGNet",a.python_chgnet,cmd,ROOT,out/"chgnet.log")
         result=read_json(ch_out)
         rows.append(normalize_row("CHGNet (scratch)",result.get("parameters"),
@@ -168,7 +219,10 @@ def main():
 
     report={
         "protocol":"three-framework-from-scratch-common-unit-loss-v1",
-        "data":{"train":str(train),"valid":str(valid),"test":str(test)},
+        "data":{"train":str(train),"valid":str(valid),"test":None if test is None else str(test)},
+        "test_sealed":test is None,
+        "harness_args":{k:(str(v) if isinstance(v,Path) else v) for k,v in sorted(vars(a).items())},
+        "commands":commands,
         "budget":{"epochs":a.epochs,"max_steps_per_epoch":steps,
                   "batch_size":a.batch_size,"seed":a.seed,"device":a.device,
                   "initial_learning_rate":a.lr},
@@ -189,11 +243,14 @@ def main():
     report_path=out/"three_model_comparison.json"
     report_path.write_text(json.dumps(report,indent=2),encoding="utf-8")
     print("\nMODEL | PARAMS | TRAIN_S | E_MAE(eV/atom) | F_MAE(eV/A) | S_MAE(GPa)")
+    def fmt(value, spec):
+        return "n/a" if value is None else format(value, spec)
     for r in rows:
-        print(f"{r['model']} | {r['parameters']} | {r['train_wall_seconds']:.1f} | "
-              f"{r['energy_mae_eV_atom']:.6g} | {r['force_mae_eV_A']:.6g} | "
-              f"{r['stress_mae_GPa']:.6g}")
+        print(f"{r['model']} | {r['parameters']} | {fmt(r['train_wall_seconds'],'.1f')} | "
+              f"{fmt(r['energy_mae_eV_atom'],'.6g')} | {fmt(r['force_mae_eV_A'],'.6g')} | "
+              f"{fmt(r['stress_mae_GPa'],'.6g')}")
     print(f"[REPORT] {report_path}")
+    return report
 
 
 if __name__=="__main__":

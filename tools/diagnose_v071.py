@@ -13,6 +13,11 @@ report-only, 1 = a parity gate failed, 2 = the check was vacuous):
   grad-parity    parameter gradients of the training loss (create_graph=True,
                  loss.backward(), via train_apuf.training_sample_loss) under
                  several graph configurations, compared with config 0.
+  grad-balance   (stage v0.7.3, plan v2 step 0c) per-term weighted gradients
+                 g_E, g_F, g_S of the training objective on a fixed, seeded
+                 panel of full training batches: pre-clip norms, pairwise
+                 cosines, norm ratios, clip fraction and the stress weight that
+                 equalises ||g_F|| and ||g_S||. Train split only; report-only.
 
 Rules this tool follows (s10 rev-2 gate):
   * Test is terminal. Model evaluation (eval-ckpt, grad-parity) never picks a
@@ -308,6 +313,45 @@ def _aggregate(preds):
             "edges":int(sum(p["edges"] or 0 for p in preds))}
 
 
+PER_FRAME_COLUMNS=("split","index","natoms","config","skin_A","builder","label_energy_per_atom_eV",
+                   "energy_residual_eV_atom","force_mae_eV_A","force_components",
+                   "force_label_abs_mean_eV_A","stress_mae_eV_A3","stress_components",
+                   "stress_label_abs_mean_eV_A3","edges")
+
+
+def per_frame_rows(split, config_index, config, preds):
+    """One row per frame. Residual = prediction - label. Force and stress MAEs are
+    per-frame means over Cartesian components / all nine tensor entries, so
+    sum(mae*components)/sum(components) reproduces the pooled metrics."""
+    rows=[]
+    for index,p in enumerate(preds):
+        force_err=np.abs(p["force"]-p["label_force"])
+        has_stress=p["stress"] is not None and p["label_stress"] is not None
+        rows.append({
+            "split":split,"index":index,"natoms":int(p["label_force"].shape[0]),
+            "config":config_index,"skin_A":config["skin"],"builder":config["builder"],
+            "label_energy_per_atom_eV":p["label_energy_per_atom"],
+            "energy_residual_eV_atom":p["energy_per_atom"]-p["label_energy_per_atom"],
+            "force_mae_eV_A":float(force_err.mean()),"force_components":int(force_err.size),
+            "force_label_abs_mean_eV_A":float(np.abs(p["label_force"]).mean()),
+            "stress_mae_eV_A3":float(np.abs(p["stress"]-p["label_stress"]).mean()) if has_stress else "",
+            "stress_components":int(p["label_stress"].size) if has_stress else 0,
+            "stress_label_abs_mean_eV_A3":float(np.abs(p["label_stress"]).mean()) if has_stress else "",
+            "edges":"" if p["edges"] is None else p["edges"],
+        })
+    return rows
+
+
+def write_per_frame(path, rows):
+    import csv
+    path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
+    with path.open("w",newline="",encoding="utf-8") as f:
+        writer=csv.DictWriter(f,fieldnames=list(PER_FRAME_COLUMNS))
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k:(repr(float(v)) if isinstance(v,float) else v) for k,v in row.items()})
+
+
 def _max_abs(a, b, key):
     worst=0.0; worst_frame=None; violations=[]
     for index,(pa,pb) in enumerate(zip(a,b)):
@@ -341,8 +385,12 @@ def cmd_eval_ckpt(args):
     args.cutoff_for_fixture=model.cutoff
     groups,fixture_info=_structures(args)
     configs=_configs(args)
+    if args.ckpt:
+        import hashlib
+        source["sha256"]=hashlib.sha256(Path(args.ckpt).read_bytes()).hexdigest()
     report={"command":"eval-ckpt","device":str(device),**tf32,"model":source,
             "configs":configs,"fixture":fixture_info,"groups":{}}
+    frame_rows=[]
     code=0
     for name,atoms_list in groups:
         preds=[]
@@ -350,6 +398,8 @@ def cmd_eval_ckpt(args):
             cache=make_cache(atoms_list,device,model.cutoff,neighbor_backend="sparse",
                              neighbor_skin=cfg["skin"],neighbor_builder=cfg["builder"])
             preds.append(_per_frame_predictions(model,cache,device))
+            if args.per_frame_out:
+                frame_rows.extend(per_frame_rows(name,len(preds)-1,cfg,preds[-1]))
         group={"frames":len(atoms_list),"metrics":[_aggregate(p) for p in preds],"comparisons":[]}
         # Repeat-run scatter: configs identical to config 0.
         repeats=[k for k in range(1,len(configs)) if configs[k]==configs[0]]
@@ -372,6 +422,12 @@ def cmd_eval_ckpt(args):
             group["comparisons"].append(comp)
         report["groups"][name]=group
     report["verdict"]=("n/a_single_config" if len(configs)==1 else ("FAIL" if code else "PASS"))
+    if args.per_frame_out:
+        write_per_frame(args.per_frame_out,frame_rows)
+        report["per_frame_out"]={"path":str(args.per_frame_out),"rows":len(frame_rows),
+                                 "columns":list(PER_FRAME_COLUMNS),
+                                 "units":{"energy":"eV/atom (prediction - label)","force":"eV/A",
+                                          "stress":"eV/A^3, all nine entries"}}
     return report,code
 
 
@@ -449,6 +505,152 @@ def cmd_grad_parity(args):
     return report,code
 
 
+# ------------------------------------------------------------- grad-balance
+
+def grad_balance_panel(n_frames, batches, batch, seed):
+    """Fixed panel: frames sampled without replacement by random.Random(seed),
+    cut into consecutive batches. Returns a list of index lists."""
+    import random
+    need=batches*batch
+    if batches<1 or batch<1:
+        raise SystemExit("--batches and --batch must be >= 1")
+    if need>n_frames:
+        raise SystemExit(f"panel needs {need} frames but the train split has {n_frames}")
+    order=random.Random(seed).sample(range(n_frames),need)
+    return [order[b*batch:(b+1)*batch] for b in range(batches)]
+
+
+def _flat_grad(torch, term, params):
+    grads=torch.autograd.grad(term,params,retain_graph=True,allow_unused=True)
+    return torch.cat([(g if g is not None else torch.zeros_like(p)).reshape(-1).double()
+                      for g,p in zip(grads,params)])
+
+
+def _cos(torch, a, b):
+    na=float(torch.linalg.vector_norm(a)); nb=float(torch.linalg.vector_norm(b))
+    return None if na==0.0 or nb==0.0 else float(torch.dot(a,b))/(na*nb)
+
+
+def _ratio(a, b):
+    return None if b==0.0 else a/b
+
+
+def _median(values):
+    values=[v for v in values if v is not None]
+    return float(np.median(values)) if values else None
+
+
+def cmd_grad_balance(args):
+    """Decompose each panel batch's training gradient into its three weighted terms.
+
+    For batch b of size B with stress set S_b (first --stress-per-batch stress-
+    labelled frames, as in the trainer), the objective is exactly
+    L_b = sum_i (lE*le_i + lF*lf_i)/B + sum_{i in S_b} lS*ls_i/max(1,|S_b|),
+    so g_E + g_F + g_S equals the gradient the trainer clips. The decomposition
+    residual against the total gradient is reported per batch.
+    """
+    torch=_torch()
+    from train_apuf import make_cache, training_sample_loss, build_arg_parser
+    import hashlib
+    device=_device(args.device)
+    tf32=_configure_tf32(device,args.tf32)
+    ckpt_bytes=Path(args.ckpt).read_bytes()
+    model,source=_model_from_args(args,device)
+    source["sha256"]=hashlib.sha256(ckpt_bytes).hexdigest()
+    model.train()
+    atoms_all=_load_split(args.split_dir,"train")
+    panel=grad_balance_panel(len(atoms_all),args.batches,args.batch,args.panel_seed)
+    defaults=build_arg_parser().parse_args([])
+    lam_e=defaults.lambda_energy if args.lambda_energy is None else args.lambda_energy
+    lam_f=defaults.lambda_force if args.lambda_force is None else args.lambda_force
+    lam_s=defaults.lambda_stress if args.lambda_stress is None else args.lambda_stress
+    spb=args.batch if args.stress_per_batch is None else args.stress_per_batch
+    unit=defaults.stress_loss_unit if args.stress_loss_unit is None else args.stress_loss_unit
+    params=[p for p in model.parameters() if p.requires_grad]
+    rows=[]
+    for b,indices in enumerate(panel):
+        cache=make_cache([atoms_all[i] for i in indices],device,model.cutoff,neighbor_backend="sparse",
+                         neighbor_skin=args.skin,neighbor_builder=args.builder)
+        stress_selected=[k for k,item in enumerate(cache) if item["stress"] is not None][:spb]
+        n=len(cache); sn=len(stress_selected)
+        g={key:torch.zeros(sum(p.numel() for p in params),dtype=torch.float64,device=device)
+           for key in ("E","F","S","total")}
+        loss_sum={"E":0.0,"F":0.0,"S":0.0}
+        for k,item in enumerate(cache):
+            loss,le,lf,ls=training_sample_loss(model,item,k in stress_selected,n,sn,
+                                               lam_e,lam_f,lam_s,unit)
+            terms={"E":lam_e*le/n,"F":lam_f*lf/n}
+            if ls is not None:
+                terms["S"]=lam_s*ls/max(1,sn)
+            for key,term in terms.items():
+                g[key]+=_flat_grad(torch,term,params)
+                loss_sum[key]+=float(term.detach())
+            g["total"]+=_flat_grad(torch,loss,params)
+        _sync(device)
+        norm={key:float(torch.linalg.vector_norm(v)) for key,v in g.items()}
+        residual=float(torch.linalg.vector_norm(g["E"]+g["F"]+g["S"]-g["total"]))
+        row={"batch":b,"frame_indices":indices,"frames":n,"stress_frames":sn,
+             "norm_E":norm["E"],"norm_F":norm["F"],"norm_S":norm["S"],
+             "norm_total_pre_clip":norm["total"],
+             "decomposition_residual_norm":residual,
+             "weighted_loss_E":loss_sum["E"],"weighted_loss_F":loss_sum["F"],
+             "weighted_loss_S":loss_sum["S"],
+             "cos_EF":_cos(torch,g["E"],g["F"]),"cos_ES":_cos(torch,g["E"],g["S"]),
+             "cos_FS":_cos(torch,g["F"],g["S"]),
+             "ratio_F_over_S":_ratio(norm["F"],norm["S"]),
+             "ratio_F_over_E":_ratio(norm["F"],norm["E"])}
+        if args.clip>0:
+            row["clip_multiplier"]=min(1.0,args.clip/(norm["total"]+1e-6))
+        rows.append(row)
+    totals=[r["norm_total_pre_clip"] for r in rows]
+    med_fs=_median([r["ratio_F_over_S"] for r in rows])
+    summary={
+        "median_ratio_F_over_S":med_fs,
+        "median_ratio_F_over_E":_median([r["ratio_F_over_E"] for r in rows]),
+        "median_norm_E":_median([r["norm_E"] for r in rows]),
+        "median_norm_F":_median([r["norm_F"] for r in rows]),
+        "median_norm_S":_median([r["norm_S"] for r in rows]),
+        "median_cos_EF":_median([r["cos_EF"] for r in rows]),
+        "median_cos_ES":_median([r["cos_ES"] for r in rows]),
+        "median_cos_FS":_median([r["cos_FS"] for r in rows]),
+        "norm_total_pre_clip_quantiles":dict(zip(("p10","p50","p90","max"),
+            [float(x) for x in np.percentile(totals,[10,50,90])]+[float(max(totals))])),
+        "max_decomposition_residual_norm":max(r["decomposition_residual_norm"] for r in rows),
+        # g_S is linear in lambda_S, so lambda_S * ||g_F||/||g_S|| equalises the two norms.
+        "implied_stress_weight_equal_FS_norm":None if med_fs is None else lam_s*med_fs,
+        "implied_stress_weight_rule":"lambda_stress * median_b(||g_F,b|| / ||g_S,b||); "
+                                     "batches without stress frames excluded",
+        "batches_with_stress":sum(1 for r in rows if r["stress_frames"]>0),
+    }
+    if args.clip>0:
+        multipliers=[r["clip_multiplier"] for r in rows]
+        summary.update(clip_value=args.clip,
+                       clip_fraction=float(np.mean([m<1.0 for m in multipliers])),
+                       clip_multiplier_quantiles=dict(zip(("p10","p50","p90"),
+                           [float(x) for x in np.percentile(multipliers,[10,50,90])])),
+                       clip_rule="multiplier = min(1, clip/(norm+1e-6)) as torch clip_grad_norm_")
+    after=hashlib.sha256(Path(args.ckpt).read_bytes()).hexdigest()
+    if after!=source["sha256"]:
+        raise RuntimeError("checkpoint file changed during grad-balance")
+    report={"command":"grad-balance","device":str(device),**tf32,"model":source,
+            "split":"train","split_file":str(Path(args.split_dir)/"train.extxyz"),
+            "train_frames":len(atoms_all),
+            "panel":{"rule":"random.Random(panel_seed).sample(range(train_frames), batches*batch), "
+                             "consecutive slices of size batch",
+                     "panel_seed":args.panel_seed,"batches":args.batches,"batch":args.batch},
+            "graph":{"builder":args.builder,"skin_A":args.skin},
+            "loss":{"lambda_energy":lam_e,"lambda_force":lam_f,"lambda_stress":lam_s,
+                    "stress_per_batch":spb,"stress_loss_unit":unit},
+            "parameters":sum(p.numel() for p in params),
+            "units":{"norm_*":"L2 norm over all parameters of d(weighted objective)/d(theta); "
+                              "objective terms in (eV/atom)^2, (eV/A)^2 and "
+                              +("GPa^2" if unit=="GPa" else "(eV/A^3)^2")+" times their lambdas",
+                     "cos_*":"dimensionless","ratio_*":"dimensionless",
+                     "implied_stress_weight_equal_FS_norm":"same unit as --lambda-stress"},
+            "summary":summary,"batches":rows,"verdict":"report_only"}
+    return report,0
+
+
 # --------------------------------------------------------------------- main
 
 def build_parser():
@@ -473,6 +675,21 @@ def build_parser():
     p.add_argument("--cutoff",type=float,required=True)
     p.add_argument("--skin",type=float,required=True)
 
+    p=sub.add_parser("grad-balance",help="per-term gradient norms/cosines on a fixed train panel"); common(p)
+    p.add_argument("--ckpt",required=True,help="frozen checkpoint (read only)")
+    p.add_argument("--split-dir",required=True,help="directory with train.extxyz; no other split is read")
+    p.add_argument("--panel-seed",type=int,default=0)
+    p.add_argument("--batches",type=int,default=32)
+    p.add_argument("--batch",type=int,default=8,help="frames per panel batch (trainer --batch-size)")
+    p.add_argument("--stress-per-batch",type=int,default=None,help="default: --batch (all labelled frames)")
+    p.add_argument("--lambda-energy",type=float,default=None,help="default: trainer default")
+    p.add_argument("--lambda-force",type=float,default=None,help="default: trainer default")
+    p.add_argument("--lambda-stress",type=float,default=None,help="default: trainer default (0.1)")
+    p.add_argument("--stress-loss-unit",choices=["eV_A3","GPa"],default=None)
+    p.add_argument("--clip",type=float,default=1.0,help="clip value for the clip fraction; 0 skips it")
+    p.add_argument("--skin",type=float,default=0.5)
+    p.add_argument("--builder",choices=["ase","numpy"],default="ase")
+
     for cmd in ("eval-ckpt","grad-parity"):
         p=sub.add_parser(cmd); common(p)
         src=p.add_mutually_exclusive_group(required=True)
@@ -489,6 +706,9 @@ def build_parser():
         p.add_argument("--builders",choices=["ase","numpy"],nargs="+",default=["ase"])
         if cmd=="eval-ckpt":
             p.add_argument("--per-frame",action="store_true",help="list violating frames")
+            p.add_argument("--per-frame-out",default=None,
+                           help="CSV with one row per (split, frame, graph config): energy residual, "
+                                "force and nine-entry stress MAE, label magnitudes")
         else:
             p.add_argument("--batch",type=int,default=8)
             p.add_argument("--first-index",type=int,default=0)
@@ -509,7 +729,8 @@ def main(argv=None):
         if args.split and not args.split_dir:
             ap.error("--split needs --split-dir")
     handler={"profile-cache":cmd_profile_cache,"graph-parity":cmd_graph_parity,
-             "eval-ckpt":cmd_eval_ckpt,"grad-parity":cmd_grad_parity}[args.command]
+             "eval-ckpt":cmd_eval_ckpt,"grad-parity":cmd_grad_parity,
+             "grad-balance":cmd_grad_balance}[args.command]
     report,code=handler(args)
     text=json.dumps(report,indent=2,default=str)
     print(text)

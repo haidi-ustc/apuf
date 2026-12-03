@@ -319,6 +319,37 @@ class CoverageShuffle:
 
 TRAINING_NEIGHBOR_SKIN=1e-3
 
+# torch.nn.utils.clip_grad_norm_ scales by min(1, max_norm/(total_norm+1e-6)).
+CLIP_NORM_EPS=1e-6
+
+
+def clip_statistics(pre_clip_norms, clip):
+    """Observational summary of one epoch's optimizer updates (no effect on training).
+
+    pre_clip_norms are the total gradient norms returned by clip_grad_norm_
+    (i.e. before scaling); clip is --grad-clip (0 = disabled). The multiplier is
+    the factor clip_grad_norm_ actually applied, min(1, clip/(norm+1e-6)); an
+    update counts as clipped when that multiplier is below one.
+    """
+    values=np.asarray(pre_clip_norms,dtype=np.float64).reshape(-1)
+    if values.size==0:
+        return {"grad_clip_value":float(clip),"grad_norm_updates":0}
+    if clip>0:
+        multiplier=np.minimum(1.0,float(clip)/(values+CLIP_NORM_EPS))
+        fraction=float(np.mean(multiplier<1.0))
+    else:
+        multiplier=np.ones_like(values); fraction=None
+    p50,p90,p99=np.percentile(values,[50,90,99])
+    m50,m90,m99=np.percentile(multiplier,[50,90,99])
+    return {
+        "grad_clip_value":float(clip),"grad_norm_updates":int(values.size),
+        "grad_clip_fraction":fraction,
+        "grad_norm_pre_clip_p50":float(p50),"grad_norm_pre_clip_p90":float(p90),
+        "grad_norm_pre_clip_p99":float(p99),"grad_norm_pre_clip_max":float(values.max()),
+        "clip_multiplier_p50":float(m50),"clip_multiplier_p90":float(m90),
+        "clip_multiplier_p99":float(m99),"clip_multiplier_min":float(multiplier.min()),
+    }
+
 
 def build_arg_parser():
     ap=argparse.ArgumentParser()
@@ -369,6 +400,9 @@ def build_arg_parser():
                     help="TF32 matmul mode; off is recommended for stress/strain parity")
     ap.add_argument("--grad-clip",type=float,default=10.0,
                     help="global gradient norm clip; 0 disables clipping")
+    ap.add_argument("--clip-stats",choices=["on","off"],default="on",
+                    help="log per-epoch pre-clip gradient-norm and clip-multiplier statistics "
+                         "(observational only; off reproduces the v0.7.2 record layout)")
     ap.add_argument("--lambda-energy",type=float,default=1.0)
     ap.add_argument("--lambda-force",type=float,default=1.0)
     ap.add_argument("--lambda-stress",type=float,default=0.1)
@@ -512,7 +546,9 @@ def main():
           f"effective_batch_size={args.batch_size} optimizer_updates={int(np.ceil(steps_per_epoch/args.batch_size))} "
           f"stress_per_batch={args.stress_per_batch} stress_loss_unit={args.stress_loss_unit} "
           f"lambda_E/F/S={args.lambda_energy}/{args.lambda_force}/{args.lambda_stress} "
-          f"shuffle={not args.no_shuffle}",flush=True)
+          f"shuffle={not args.no_shuffle} grad_clip={args.grad_clip} clip_stats={args.clip_stats}"
+          +(" clip_fields=grad_clip_fraction,grad_norm_pre_clip_p50/p90/p99/max,"
+            "clip_multiplier_p50/p90/p99/min" if args.clip_stats=="on" else ""),flush=True)
     train_start=time.perf_counter()
 
     for epoch in range(1,args.epochs+1):
@@ -612,6 +648,8 @@ def main():
             "unique_train_frames_this_epoch":len(set(indices)),
             "cumulative_sampler_cycles":sampler.cycles,
             "mean_gradient_norm":float(torch.stack(grad_norms).mean().item()) if grad_norms else None,
+            **(clip_statistics(torch.stack(grad_norms).double().cpu().numpy() if grad_norms else [],
+                               args.grad_clip) if args.clip_stats=="on" else {}),
             "gpu_peak_memory_mb":peak_mb,
             "gpu_peak_reserved_mb":reserved_mb,
             "best_checkpoint_saved":False,
@@ -666,7 +704,7 @@ def main():
         "neighbor_stats_per_split":split_stats if args.neighbor_backend=="sparse" else None,
         "lambda_energy":args.lambda_energy,"lambda_force":args.lambda_force,
         "lambda_stress":args.lambda_stress,"stress_loss_unit":args.stress_loss_unit,
-        "tf32":args.tf32,"grad_clip":args.grad_clip,
+        "tf32":args.tf32,"grad_clip":args.grad_clip,"clip_stats":args.clip_stats,
         "stress_loss_equivalent_eV_A3_weight":(
             args.lambda_stress * GPA_PER_EV_A3**2 if args.stress_loss_unit=="GPa"
             else args.lambda_stress

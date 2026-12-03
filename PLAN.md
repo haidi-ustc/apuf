@@ -267,6 +267,13 @@ one of them is out of scope, and no stage may trade goal 1 (compact low-rank inv
 - **The driver owns verification**: it runs the suite, the Lean typecheck, and every measurement on the
   GPU host, and it is the only party that reports numbers. A green suite is a regression signal, not a
   physics validation; stages are closed by measured evidence, not by the developer's summary.
+- **Scope of claims (owner instruction, 2026-12-03): the dataset is an example, not the subject.** Li is
+  the only system measured so far, but a finding must be stated as a general property — of the accuracy
+  recipe, of capacity accounting, of throughput — with the system named as the instance in which it was
+  observed. Do not tune to Li-specific structure (its density, coordination or size bins) unless the
+  mechanism is shown to be general, and do not let a claim stand on one composition. Accuracy work and
+  speed work are both in scope for every stage: a more compact model that is slower per step than the
+  larger one it is compared with fails goal 3 regardless of its error.
 - Roles are implemented by `driver/bin/stage_drive.sh`: the default path runs Claude as developer, and
   `--review` runs Codex read-only. The driver alone commits (§3.3).
 

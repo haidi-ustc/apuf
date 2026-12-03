@@ -14,7 +14,7 @@ import torch
 
 from benchmarks.compare_three_models import normalize_row
 from contract_helpers import (ContractCase, RC, assert_efs, evaluate, reference,
-                              rows, single_thread, small_model, structure)
+                              rows, single_thread, structure, contract_model)
 from src.apuf_invariant import energy_force_stress
 from src.neighbors import build_neighbor_graph
 from test_stress_convention import _VolumeSpring
@@ -125,7 +125,7 @@ class DerivativeContract(ContractCase):
         cls.cases = []
         for count in range(2, 6):
             seed, atoms, graph = fixture(count)
-            cls.cases.append((seed, atoms, small_model(seed), FrozenGeometry(atoms, graph)))
+            cls.cases.append((seed, atoms, contract_model(seed), FrozenGeometry(atoms, graph)))
 
     def check_curve(self, seed, name, target, scale, points, model, g):
         """For D(h)=D(0)+c h², adjacent decade steps predict the leading error.

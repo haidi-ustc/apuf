@@ -44,3 +44,52 @@ All fitted references and normalisers come from train. The physical-unit metrics
 For the same labelled samples and denominator, a smaller error means a smaller residual under that particular reduction. A ratio below one means improvement over the named baseline on those samples. Changes in split membership, composition, or component weighting can change a score without any change in model weights. A difference alone establishes neither statistical significance nor generalisation beyond the evaluated distribution. A checkpoint trained on overlapping frames cannot establish held-out performance on those frames.
 
 Repeat `--seed N` to record requested seeds. All three baselines use deterministic fits. One frozen checkpoint represents one fitted model. The observed value is the one-run mean, and the across-fit standard deviation is null with a reason. Estimating training variability requires independently fitted models. Use the same held-out split and preserve each fit's identity when comparing them.
+
+## Stage v0.7.3 sealed-screening helpers (plan v2 §3–§5)
+
+Screening and confirmation score only train and valid. The test split is opened once, in the terminal evaluation, and only by naming it. `tools/evaluate.py` and the harness's default mode read test, so plan v2 does not use them before step 5.
+
+**Denominators** (`tools/constant_baseline.py`). The constant c is the mean E/N over energy-labelled train frames. The baseline predicts N·c, zero force and zero stress. On each named split the tool reports the per-atom energy MAE (frame votes), the mean |force component| (pooled Cartesian components) and the mean |stress entry| over nine entries, in eV/Å³ and GPa. It reuses `fit_baselines`, `errors` and `metrics` above. Train is always read, because it is the fit source. Any other split is opened only when named. Files are checked against `manifest.json` digests when the manifest lists them.
+
+```
+python tools/constant_baseline.py --split-dir "$S" --split train --split valid --json "$O/step0/denom.json"
+```
+
+**Per-frame residuals** (`eval-ckpt --per-frame-out`). The CSV has one row per (split, frame, graph config): `label_energy_per_atom_eV`, `energy_residual_eV_atom` (prediction − label), `force_mae_eV_A` with `force_components`, nine-entry `stress_mae_eV_A3` with `stress_components`, and label magnitudes. Σ(mae·components)/Σ components reproduces the pooled metric exactly. The report records the checkpoint's SHA-256.
+
+```
+python tools/diagnose_v071.py eval-ckpt --ckpt "$CKPT" --split-dir "$S" --split train --split valid \
+  --skins 0.5 --builders ase --device cuda --per-frame-out "$O/step0/s42.csv" --json-out "$O/step0/s42.json"
+```
+
+**Group bootstrap** (`tools/group_bootstrap.py`). Resampling draws the split builder's own units, never single frames. The manifest's `split_field` grouping in the dataset card (checked against `card_sha256`) is merged through the card's exact, near and cross-size duplicate links by `build_splits.whole_units`. Every resample draws U units with replacement, and each MAE is a ratio of sums over the drawn frames. All labels share the draws, so differences against `--reference` are paired. `--mean NAME=A,B,C` averages labels (for example seeds) per resample. `--constant-json` adds model/constant ratios. The CSV must cover every frame of the split exactly once.
+
+```
+python tools/group_bootstrap.py --split-dir "$S" --card "$CARD" --split test \
+  --per-frame R0_42=… --per-frame R0_43=… --per-frame R0_44=… \
+  --per-frame F_42=… --per-frame F_43=… --per-frame F_44=… \
+  --mean R0=R0_42,R0_43,R0_44 --mean F=F_42,F_43,F_44 --reference R0 \
+  --constant-json "$O/final/denom_test.json" --resamples 10000 --seed 0 --json-out "$O/final/ci.json"
+```
+
+**Checkpoint-configured contract tests.** Set `APUF_CONTRACT_CKPT=<checkpoint>` and the invariance, dense/sparse parity and finite-difference force/strain contracts build their model from that checkpoint's stored architecture: width, rank, radial channels, angular flags and species rank. The weights are seeded random and the cutoff stays the fixture's 3 Å. Without the variable they use the historical small model. Each run prints `[CONTRACT] architecture source=…`.
+
+```
+APUF_CONTRACT_CKPT="$O/C2_s42/apuf.pt" python -m unittest -v \
+  tests/test_invariance_contract.py tests/test_geometry_contract.py tests/test_derivative_contract.py
+```
+
+**Efficiency benchmark of the real configuration.** `--config-from-ckpt` (or `--hidden/--rank/--radial-channels/--cutoff/--max-z`) times the actual model. The defaults remain 32/4/3/4.5/118. `--json-out` records parameters, per-phase latency, peak memory and cost-model structures/s.
+
+```
+python benchmarks/benchmark_apuf_invariant.py --device cuda --config-from-ckpt "$CKPT" --element 3 \
+  --atoms 32 --steps 50 --warmup 5 --backend sparse --batch-size 8 --stress-per-batch 8 --json-out "$O/bench.json"
+```
+
+**Harness as the single entry point.** `benchmarks/compare_three_models.py` forwards `--common-stress-weight` and `--common-force-weight` to all three models, and `--apuf-hidden/-rank/-radial-channels/-angular-species-rank/-cutoff/-grad-clip` to APUF. The run JSON stores every subprocess argv (`commands`), the harness arguments (`harness_args`), and the APUF checkpoint path and SHA-256. Without `--test` the run is a sealed APUF-only screen: `--skip-mattersim --skip-chgnet` are required, and no test file reaches the trainer.
+
+```
+python benchmarks/compare_three_models.py --train "$S/train.extxyz" --valid "$S/valid.extxyz" \
+  --epochs 40 --max-steps-per-epoch 1500 --batch-size 8 --seed 42 --device cuda \
+  --apuf-radial-channels 8 --skip-mattersim --skip-chgnet --out-dir "$O/C2_s42"
+```

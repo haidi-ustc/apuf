@@ -1,6 +1,7 @@
 """Small CPU fixtures shared by the stage s15 unittest discovery modules."""
 from contextlib import contextmanager
 from itertools import product
+import os
 from pathlib import Path
 import unittest
 
@@ -22,6 +23,44 @@ def small_model(seed, cutoff=RC):
         torch.random.default_generator.manual_seed(seed)
         return APUFInvariant(max_z=8, hidden=8, rank=2, radial_channels=2,
                              cutoff=cutoff).double().eval()
+
+
+# Stage v0.7.3 I4: the invariance, dense/sparse parity and finite-difference contracts
+# build their model from a checkpoint's stored architecture when this variable names one.
+CONTRACT_CKPT_ENV = "APUF_CONTRACT_CKPT"
+# Fallback: exactly small_model's architecture (all v0.7 descriptor channels on).
+DEFAULT_CONTRACT = dict(max_z=8, hidden=8, rank=2, radial_channels=2)
+_announced = set()
+
+
+def contract_config(path=None):
+    """(architecture dict without cutoff, source). The fixtures fix the cutoff, so a
+    checkpoint contributes width, rank, radial channels, angular flags and max_z;
+    max_z is raised to 8 if needed so fixture species (H, Li, O) have rows."""
+    path = path or os.environ.get(CONTRACT_CKPT_ENV)
+    if not path:
+        return dict(DEFAULT_CONTRACT), "default"
+    saved = torch.load(path, map_location="cpu", weights_only=False)
+    config = dict(saved["config"])
+    # Same legacy defaults as model_from_config, so pre-v0.7 checkpoints keep their layout.
+    for key, legacy in (("radial_scalars", False), ("radial_species", False),
+                        ("angular_quadrupole", False), ("angular_species_rank", 0)):
+        config.setdefault(key, legacy)
+    config.pop("cutoff", None)
+    config["max_z"] = max(int(config.get("max_z", 118)), 8)
+    return config, str(path)
+
+
+def contract_model(seed, cutoff=RC, path=None):
+    """Seeded random weights in the configured architecture; identical to
+    small_model(seed, cutoff) when no checkpoint is configured."""
+    config, source = contract_config(path)
+    if source not in _announced:
+        _announced.add(source)
+        print(f"[CONTRACT] architecture source={source} config={sorted(config.items())}")
+    with torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(seed)
+        return APUFInvariant(**config, cutoff=cutoff).double().eval()
 
 
 def structure(seed, kind="skew", count=4):

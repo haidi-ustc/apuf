@@ -6,7 +6,8 @@ import numpy as np
 import torch
 
 from contract_helpers import (ContractCase, INVARIANCE_ATOL, RC, assert_efs, evaluate,
-                              retain_failure, rows, single_thread, small_model, structure)
+                              retain_failure, rows, single_thread, small_model, structure,
+                              contract_model)
 from src.neighbors import build_neighbor_graph
 
 
@@ -17,7 +18,7 @@ class InvarianceContract(ContractCase):
         cls.cases = []
         for index in range(5):
             seed = 15200 + index
-            model = small_model(seed)
+            model = contract_model(seed)
             atoms = structure(seed, count=2 + index)
             try:
                 graph = build_neighbor_graph(atoms, RC, skin=0)
