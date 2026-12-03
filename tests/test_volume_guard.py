@@ -62,6 +62,84 @@ class VolumeGuardParityTests(unittest.TestCase):
             self.efs(item, "maybe")
 
 
+def sheared_cell(volume):
+    """Lattice rows a=(8,0,0), b=(0,8,0), c=(1,2,cz): normal lengths, nearly coplanar, |det| = volume."""
+    return torch.tensor([[8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [1.0, 2.0, volume / 64.0]], dtype=torch.float64)
+
+
+class NearDegenerateBatchTests(unittest.TestCase):
+    """s24 S2: a fixed batch with one cell just above and one just below MIN_CELL_VOLUME (1e-12 Å^3).
+
+    The near-degenerate frames reuse frame 0's atoms and edge list with the cell replaced: the
+    guard and the 1/V division are what is under test, and a neighbour search in a cell this
+    flat would need ~1e13 images. volume_ok is evaluated by host_volume_ok on the float32 cell,
+    exactly as make_cache stores it."""
+
+    ABOVE, BELOW = 1.5e-12, 0.5e-12
+
+    @classmethod
+    def setUpClass(cls):
+        cache = train_apuf.make_cache(li(3), torch.device("cpu"), 5.0, neighbor_skin=0.5)
+        torch.manual_seed(7)
+        cls.model = APUFInvariant(**SMALL).double()
+        cls.batch = []
+        for item in cache:
+            cls.batch.append(dict(item, pos=item["pos"].double(), cell=item["cell"].double(),
+                                  edge_shifts=item["edge_shifts"].double()))
+        cls.above = dict(cls.batch[0], cell=sheared_cell(cls.ABOVE))
+        cls.above["volume_ok"] = train_apuf.host_volume_ok(cls.above["cell"].float())
+        cls.below = dict(cls.batch[0], cell=sheared_cell(cls.BELOW))
+        cls.below["volume_ok"] = train_apuf.host_volume_ok(cls.below["cell"].float())
+
+    def efs(self, item, guard):
+        return energy_force_stress(
+            self.model, item["z"], item["pos"], item["cell"], create_graph=False, pbc=item["pbc"],
+            compute_stress=True, image_shifts=item["image_shifts"], edge_index=item["edge_index"],
+            edge_shifts=item["edge_shifts"], volume_guard=guard, volume_ok=item["volume_ok"])
+
+    def test_cells_straddle_the_threshold_in_float32_and_float64(self):
+        for item, volume, ok in ((self.above, self.ABOVE, True), (self.below, self.BELOW, False)):
+            self.assertAlmostEqual(float(torch.linalg.det(item["cell"]).abs()) / volume, 1.0, places=6)
+            self.assertIs(item["volume_ok"], ok)
+            self.assertIs(train_apuf.host_volume_ok(item["cell"]), ok)
+
+    def test_batch_with_cell_just_above_threshold_is_identical_in_every_mode(self):
+        """Carrying assertion: E/F/S of every frame, including V = 1.5e-12, agree to 1e-10 (float64)
+        across sync / hostside / off; hostside preserves the check, it only moves where it runs."""
+        batch = self.batch + [self.above]
+        for item in batch:
+            reference = self.efs(item, "sync")
+            self.assertIsNotNone(reference[2])
+            self.assertTrue(bool(torch.isfinite(reference[2]).all()))
+            for guard in ("hostside", "off"):
+                for a, b in zip(reference, self.efs(item, guard)):
+                    torch.testing.assert_close(b, a, rtol=0.0, atol=1e-10)
+
+    def test_cell_just_below_threshold_raises_in_sync_and_hostside(self):
+        for guard in ("sync", "hostside"):
+            with self.assertRaisesRegex(ValueError, "volume must be nonzero"):
+                self.efs(self.below, guard)
+        energy, force, stress = self.efs(self.below, "off")     # off: no check, documented as unsafe
+        self.assertIsNotNone(stress)
+
+    def test_batched_path_applies_the_same_guard(self):
+        """The S3 batched call checks the near-degenerate frames exactly like the per-frame call."""
+        from src.apuf_invariant import energy_force_stress_batch
+        flags = [True] * 4
+        for guard in ("sync", "hostside", "off"):
+            energies, forces, stresses = energy_force_stress_batch(
+                self.model, self.batch + [self.above], flags, create_graph=False, volume_guard=guard)
+            for k, item in enumerate(self.batch + [self.above]):
+                e, f, s = self.efs(item, "sync")
+                torch.testing.assert_close(energies[k], e, rtol=1e-12, atol=1e-10)
+                torch.testing.assert_close(forces[k], f, rtol=1e-10, atol=1e-10)
+                torch.testing.assert_close(stresses[k], s, rtol=1e-10, atol=1e-10)
+        for guard in ("sync", "hostside"):
+            with self.assertRaisesRegex(ValueError, "volume must be nonzero"):
+                energy_force_stress_batch(self.model, self.batch + [self.below], flags,
+                                          create_graph=False, volume_guard=guard)
+
+
 def v072_update(model, opt, train_cache, batch_indices, args, device):
     """Verbatim body of the v0.7.2 training loop (HEAD 910f4b0), kept as the reference."""
     batch_n = len(batch_indices)

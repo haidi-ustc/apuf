@@ -44,6 +44,10 @@ if str(ROOT) not in sys.path:
 
 APUF_PHASES = ("energy_forward", "force_derivative", "stress_derivative", "loss_backward",
                "clip_and_optimizer")
+# s24 S3 batched update: one autograd call yields forces and the strain gradient together;
+# "stress_derivative" is then only the volume guard and the (1/V) sym(...) epilogue.
+APUF_BATCHED_PHASES = ("energy_forward", "force_stress_derivative", "stress_derivative", "loss_backward",
+                       "clip_and_optimizer")
 MATTERSIM_PHASES = ("graph_prep", "forward_total", "force_stress_derivative", "loss", "loss_backward",
                     "clip_and_optimizer")
 # Two-sided 95 % Student t quantiles, df = 1 … 30.
@@ -338,10 +342,17 @@ def run_apuf(args, order):
               "loss": {"lambda_stress": targs.lambda_stress, "stress_loss_unit": "GPa",
                        "stress_per_batch": targs.stress_per_batch, "grad_clip": targs.grad_clip}}
     if args.mode == "throughput":
-        runs = {g: {"repeats": []} for g in args.volume_guard}
+        paths = args.frame_path
+        arms = [(g, fp) for g in args.volume_guard for fp in paths]
+
+        def arm_name(guard, path):
+            return guard if paths == ["loop"] else f"{guard}+{path}"
+
+        runs = {arm_name(g, fp): {"repeats": [], "volume_guard": g, "frame_path": fp} for g, fp in arms}
         for r in range(args.repeats):
-            for guard in args.volume_guard:
+            for guard, path in arms:
                 targs.volume_guard = guard
+                targs.batch_frames = path == "batched"
                 opt = fresh()
                 for b in plan[:args.warmup]:
                     train_apuf.optimizer_update(model, opt, cache, b, targs, device)
@@ -353,7 +364,7 @@ def run_apuf(args, order):
                     train_apuf.optimizer_update(model, opt, cache, b, targs, device)
                 _sync(torch, device)
                 wall = time.perf_counter() - t0
-                runs[guard]["repeats"].append({"repeat": r, "wall_seconds": wall,
+                runs[arm_name(guard, path)]["repeats"].append({"repeat": r, "wall_seconds": wall,
                                                "structures_per_second": frames / wall,
                                                "atoms_per_second": atoms / wall,
                                                "peak_memory_mb": _peak_mb(torch, device)})
@@ -361,13 +372,15 @@ def run_apuf(args, order):
             values = [x["structures_per_second"] for x in data["repeats"]]
             data["median_structures_per_second"] = statistics.median(values)
         report["throughput"] = runs
-        report["interleaving"] = "repeat-major: for each repeat, every guard once, fresh state each"
+        report["interleaving"] = "repeat-major: for each repeat, every (guard, frame path) once, fresh state each"
         return report
     targs.volume_guard = args.volume_guard[0]
+    targs.batch_frames = args.frame_path[0] == "batched"
     opt = fresh()
     for b in plan[:args.warmup]:
         train_apuf.optimizer_update(model, opt, cache, b, targs, device)
-    recorder = PhaseRecorder(torch, device, APUF_PHASES)
+    phase_names = APUF_BATCHED_PHASES if targs.batch_frames else APUF_PHASES
+    recorder = PhaseRecorder(torch, device, phase_names)
     activities = [torch.profiler.ProfilerActivity.CPU]
     if device.type == "cuda":
         activities.append(torch.profiler.ProfilerActivity.CUDA)
@@ -379,7 +392,8 @@ def run_apuf(args, order):
         _sync(torch, device)
         wall = time.perf_counter() - t0
     report["volume_guard"] = targs.volume_guard
-    report["phases"] = _phase_report(recorder, prof, APUF_PHASES, updates, wall, frames, atoms)
+    report["frame_path"] = args.frame_path[0]
+    report["phases"] = _phase_report(recorder, prof, phase_names, updates, wall, frames, atoms)
     report["validation"] = _apuf_validation(args, torch, train_apuf, device, model)
     return report
 
@@ -570,6 +584,9 @@ def build_parser():
         p.add_argument("--json-out", required=True)
         if name == "apuf":
             p.add_argument("--volume-guard", nargs="+", choices=["sync", "hostside", "off"], default=["sync"])
+            p.add_argument("--frame-path", nargs="+", choices=["loop", "batched"], default=["loop"],
+                           help="per-structure loop (v0.7.2) and/or the s24 S3 batched update; "
+                                "throughput interleaves every (guard, path) arm")
             p.add_argument("--ckpt", default=None, help="start from these weights instead of a seeded init")
             p.add_argument("--hidden", type=int, default=64)
             p.add_argument("--rank", type=int, default=8)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — stage s24 S1–S3 throughput (no default change to numerics)
+
+- S1: a persistent tensor cache (`src/tensor_cache.py`, `train_apuf.cached_make_cache`). Host-side `make_cache` items are stored under `results/tensor_cache/<sha256>/`, or under `--cache-dir`. The key covers the split path and SHA-256, frame ids, cutoff, skin, backend, builder, image range, dtype, digests of the builder code (`make_cache`, `get_labels`, `get_stress`, `host_volume_ok`, `load_ase_atoms`, `src/neighbors.py`) and the numpy/ASE/torch/MatterSim versions. A manifest records the key inputs and the items digest. Writes are atomic. `--no-cache` restores the in-memory build. A hit is bit-identical (`tests/test_tensor_cache.py`). The summary gains `tensor_cache`, and the log gains `[CACHE]` lines.
+- S2: `--volume-guard hostside` is documented as the recommended setting (`docs/PERFORMANCE.md`). New near-degenerate tests cover V = 1.5e-12 (identical E/F/S in all modes) and V = 0.5e-12 (raises in sync and hostside). The default stays `sync`.
+- S3: `--batch-frames` / `--no-batch-frames`, default the loop. `APUFInvariant.forward_frames` and `energy_force_stress_batch` run one forward and one derivative call over the batch's disjoint-union graph. `_forward_sparse` now delegates to `_sparse_atom_energies` with the same operations, and the bitwise loop test still holds. `optimizer_update(trace=...)` is for the replay only. `tools/replay_batched.py` is the float64 gate plus the float32 report. `tools/profile_step.py apuf --frame-path loop batched` adds the throughput arms.
+
 ## Unreleased — stage s24 I1–I4 infrastructure (`docs/STAGE_S24_PLAN_V2.md`; no default changes)
 
 - I1 provenance: `tools/provenance.py` records git commit/dirty, Python, torch, CUDA build, driver, device name, TF32 and the full argv in `training_timing.json`, every `diagnose_v071.py` report, both comparator result JSONs, the three-model report and every new s24 tool.

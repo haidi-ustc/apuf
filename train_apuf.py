@@ -7,10 +7,12 @@ import numpy as np
 import torch
 
 GPA_PER_EV_A3 = 160.21766208  # 1 eV/A^3 in GPa
-from src.apuf_invariant import APUFInvariant, VOLUME_GUARDS, energy_force_stress, host_volume_ok
+from src.apuf_invariant import (APUFInvariant, VOLUME_GUARDS, energy_force_stress,
+                                energy_force_stress_batch, host_volume_ok)
 from src.data_pipeline import _sha256, load_ase_atoms, prepare_dataset
 from tools.provenance import run_provenance
 
+DEFAULT_TENSOR_CACHE_DIR = str(Path(__file__).resolve().parent/"results"/"tensor_cache")
 DEFAULT_ENVELOPE_DECAY = 2.0  # APUFInvariant(decay=2.0); every checkpoint before s24 used it
 
 
@@ -182,24 +184,100 @@ def make_cache(structures, device, cutoff, image_range=1, neighbor_backend="spar
         # sync guard reads back from the device, evaluated once here on the CPU cell.
         item["volume_ok"]=host_volume_ok(item["cell"]) if any(pbc_tuple) else None
         add("tensors",t)
-        if device.type=="cuda":
-            t=tick()
-            for key,value in item.items():
-                if isinstance(value,torch.Tensor):
-                    item[key]=value.pin_memory()
-            add("pin",t)
-            t=tick()
-            for key,value in item.items():
-                if isinstance(value,torch.Tensor):
-                    item[key]=value.to(device,non_blocking=True)
-            add("transfer",t)
-        else:
-            t=tick()
-            for key,value in item.items():
-                if isinstance(value,torch.Tensor):
-                    item[key]=value.to(device)
-            add("transfer",t)
+        _transfer_item(item,device,tick,add)
         cache.append(item)
+    return cache
+
+
+def _transfer_item(item, device, tick=time.perf_counter, add=lambda key,start: None):
+    """Move one host item's tensors to `device` (pinned + non_blocking on CUDA), in place."""
+    if device.type=="cuda":
+        t=tick()
+        for key,value in item.items():
+            if isinstance(value,torch.Tensor):
+                item[key]=value.pin_memory()
+        add("pin",t)
+        t=tick()
+        for key,value in item.items():
+            if isinstance(value,torch.Tensor):
+                item[key]=value.to(device,non_blocking=True)
+        add("transfer",t)
+    else:
+        t=tick()
+        for key,value in item.items():
+            if isinstance(value,torch.Tensor):
+                item[key]=value.to(device)
+        add("transfer",t)
+    return item
+
+
+def tensor_cache_code_sha256():
+    """Digest of the code that builds cache items; any edit to it invalidates persisted caches."""
+    import inspect
+    from src import tensor_cache, neighbors, apuf_invariant
+    parts={name:tensor_cache.sha256_text(inspect.getsource(fn)) for name,fn in (
+        ("make_cache",make_cache),("get_labels",get_labels),("get_stress",get_stress),
+        ("host_volume_ok",apuf_invariant.host_volume_ok),("load_ase_atoms",load_ase_atoms))}
+    parts["src/neighbors.py"]=tensor_cache.sha256_file(neighbors.__file__)
+    return parts
+
+
+def tensor_cache_versions(numpy_version, ase_version, torch_version):
+    """Library versions that shape the cached items. MatterSim matters because load_ase_atoms
+    adapts geometry through its AtomsAdaptor when it is importable ("absent" otherwise)."""
+    from importlib import metadata
+    try:
+        mattersim=metadata.version("mattersim")
+    except metadata.PackageNotFoundError:
+        mattersim="absent"
+    return {"numpy":numpy_version,"ase":ase_version,"torch":torch_version,"mattersim":mattersim}
+
+
+def cached_make_cache(structures, device, cutoff, *, split_path, frame_ids, cache_dir, use_cache=True,
+                      image_range=1, neighbor_backend="sparse", neighbor_skin=0.5, neighbor_builder="ase",
+                      stats=None, report=None):
+    """make_cache with a persistent, content-addressed host-side store (s24 S1).
+
+    The host items are exactly what make_cache builds on the CPU before transfer; a hit
+    loads them (bit-identical tensors, same stats) and only pins/transfers. use_cache=False
+    or split_path=None is the plain make_cache. `report` (dict) receives hit/miss, key,
+    directory and seconds.
+    """
+    from src import tensor_cache
+    import ase
+    start=time.perf_counter()
+    kwargs=dict(image_range=image_range,neighbor_backend=neighbor_backend,neighbor_skin=neighbor_skin,
+                neighbor_builder=neighbor_builder)
+    if not use_cache or split_path is None:
+        cache=make_cache(structures,device,cutoff,stats=stats,**kwargs)
+        if report is not None:
+            report.update(enabled=False,seconds=time.perf_counter()-start)
+        return cache
+    if len(frame_ids)!=len(structures):
+        raise ValueError("frame_ids must name every structure being cached")
+    inputs=tensor_cache.key_inputs(
+        split_path,frame_ids,cutoff=cutoff,neighbor_skin=neighbor_skin,neighbor_backend=neighbor_backend,
+        neighbor_builder=neighbor_builder,image_range=image_range,dtype="float32",
+        code_sha256=tensor_cache_code_sha256(),
+        versions=tensor_cache_versions(np.__version__,ase.__version__,torch.__version__))
+    key,directory=tensor_cache.lookup(cache_dir,inputs)
+    if directory is not None:
+        payload=tensor_cache.load(directory)
+        host_items,host_stats=payload["items"],payload["stats"]
+        hit=True
+    else:
+        host_stats={}
+        host_items=make_cache(structures,torch.device("cpu"),cutoff,stats=host_stats,**kwargs)
+        directory=tensor_cache.save(cache_dir,inputs,{"items":host_items,"stats":host_stats},
+                                    time.perf_counter()-start)
+        hit=False
+    if stats is not None:
+        for k,v in host_stats.items():
+            stats[k]=stats.get(k,0)+v
+    cache=[_transfer_item(dict(item),device) for item in host_items] if device.type!="cpu" else host_items
+    if report is not None:
+        report.update(enabled=True,hit=hit,key=key,directory=str(directory),frames=len(cache),
+                      seconds=time.perf_counter()-start)
     return cache
 
 
@@ -253,12 +331,13 @@ def sample_criterion(energy, force, stress, item, do_stress, batch_n, stress_n,
 
 def training_sample_loss(model, item, do_stress, batch_n, stress_n,
                          lambda_energy, lambda_force, lambda_stress,
-                         stress_loss_unit="eV_A3", volume_guard="sync", phase=None):
+                         stress_loss_unit="eV_A3", volume_guard="sync", phase=None, outputs=None):
     """Loss of one structure exactly as the training loop accumulates it.
 
     Returns (loss, le, lf, ls) with ls None when no stress term was added.
     The caller calls loss.backward(); tools/diagnose_v071.py grad-parity uses
     this same function so its parameter gradients are the training gradients.
+    outputs (replay tracing only): a list that receives (energy, force, stress).
     """
     energy,force,stress=energy_force_stress(
         model,item["z"],item["pos"],item["cell"],create_graph=True,
@@ -266,6 +345,8 @@ def training_sample_loss(model, item, do_stress, batch_n, stress_n,
         edge_index=item["edge_index"],edge_shifts=item["edge_shifts"],
         volume_guard=volume_guard,volume_ok=item.get("volume_ok"),phase=phase
     )
+    if outputs is not None:
+        outputs.append((energy,force,stress))
     return sample_criterion(energy,force,stress,item,do_stress,batch_n,stress_n,
                             lambda_energy,lambda_force,lambda_stress,stress_loss_unit)
 
@@ -275,13 +356,32 @@ def _no_phase(name):
     return nullcontext()
 
 
-def optimizer_update(model, opt, train_cache, batch_indices, args, device, phase=None):
+def batched_update_supported(args, items):
+    return bool(getattr(args,"batch_frames",False)) and all(it["edge_index"] is not None for it in items)
+
+
+def _trace_frame(trace, energy, force, stress, loss, le, lf, ls):
+    trace.setdefault("frames",[]).append({
+        "energy":energy.detach().clone(),"force":force.detach().clone(),
+        "stress":None if stress is None else stress.detach().clone(),
+        "loss":loss.detach().clone(),"le":le.detach().clone(),"lf":lf.detach().clone(),
+        "ls":None if ls is None else ls.detach().clone()})
+
+
+def optimizer_update(model, opt, train_cache, batch_indices, args, device, phase=None, trace=None):
     """One optimizer update over batch_indices (gradient accumulation, clip, step).
 
     The body of the v0.7.2 training loop, factored out unchanged so that
     tools/profile_step.py and tools/sync_census.py time and census the real update.
     phase (profiling only) wraps "loss_backward" and "clip_and_optimizer" and is passed
     down to energy_force_stress. Returns the detached batch statistics.
+
+    With args.batch_frames (s24 S3, sparse backend) the B frames go through one batched
+    forward/derivative call (energy_force_stress_batch), the B per-frame losses are formed
+    by the same sample_criterion and summed, and one backward runs. Per-frame energies,
+    forces, stresses and losses have the same definition as in the loop.
+    trace (replay gate only) receives per-frame outputs/losses, the pre-clip gradients
+    and the pre-clip norm; it does not change any value.
     """
     span=_no_phase if phase is None else phase
     volume_guard=getattr(args,"volume_guard","sync")
@@ -296,22 +396,51 @@ def optimizer_update(model, opt, train_cache, batch_indices, args, device, phase
     batch_s_values=[]
     stress_samples=0
 
-    for ix in batch_indices:
-        item=train_cache[ix]
-        do_stress=ix in stress_selected
-        loss,le,lf,ls=training_sample_loss(
-            model,item,do_stress,batch_n,len(stress_selected),
-            args.lambda_energy,args.lambda_force,args.lambda_stress,
-            args.stress_loss_unit,volume_guard=volume_guard,phase=phase)
-        if ls is not None:
-            stress_samples+=1
-            batch_s_values.append(ls.detach())
+    items=[train_cache[ix] for ix in batch_indices]
+    if batched_update_supported(args,items):
+        flags=[ix in stress_selected for ix in batch_indices]
+        energies,forces,stresses=energy_force_stress_batch(
+            model,items,flags,create_graph=True,volume_guard=volume_guard,phase=phase)
+        total=None
+        for k,item in enumerate(items):
+            loss,le,lf,ls=sample_criterion(
+                energies[k],forces[k],stresses[k] if flags[k] else None,item,flags[k],batch_n,
+                len(stress_selected),args.lambda_energy,args.lambda_force,args.lambda_stress,
+                args.stress_loss_unit)
+            if trace is not None:
+                _trace_frame(trace,energies[k],forces[k],stresses[k] if flags[k] else None,loss,le,lf,ls)
+            if ls is not None:
+                stress_samples+=1
+                batch_s_values.append(ls.detach())
+            total=loss if total is None else total+loss
+            batch_loss_value=batch_loss_value+loss.detach()
+            batch_e_value=batch_e_value+le.detach()/batch_n
+            batch_f_value=batch_f_value+lf.detach()/batch_n
         with span("loss_backward"):
-            loss.backward()
-        batch_loss_value=batch_loss_value+loss.detach()
-        batch_e_value=batch_e_value+le.detach()/batch_n
-        batch_f_value=batch_f_value+lf.detach()/batch_n
+            total.backward()
+    else:
+        for ix in batch_indices:
+            item=train_cache[ix]
+            do_stress=ix in stress_selected
+            captured=[] if trace is not None else None
+            loss,le,lf,ls=training_sample_loss(
+                model,item,do_stress,batch_n,len(stress_selected),
+                args.lambda_energy,args.lambda_force,args.lambda_stress,
+                args.stress_loss_unit,volume_guard=volume_guard,phase=phase,outputs=captured)
+            if trace is not None:
+                _trace_frame(trace,*captured[0],loss,le,lf,ls)
+            if ls is not None:
+                stress_samples+=1
+                batch_s_values.append(ls.detach())
+            with span("loss_backward"):
+                loss.backward()
+            batch_loss_value=batch_loss_value+loss.detach()
+            batch_e_value=batch_e_value+le.detach()/batch_n
+            batch_f_value=batch_f_value+lf.detach()/batch_n
 
+    if trace is not None:
+        trace["grad_pre_clip"]=[None if p.grad is None else p.grad.detach().clone() for p in model.parameters()]
+        trace["batched"]=batched_update_supported(args,items)
     with span("clip_and_optimizer"):
         if args.grad_clip>0:
             grad_norm=torch.nn.utils.clip_grad_norm_(model.parameters(),args.grad_clip)
@@ -506,6 +635,16 @@ def build_arg_parser():
     ap.add_argument("--score-force-scale",type=float,default=0.1)
     ap.add_argument("--score-stress-scale",type=float,default=0.02)
     ap.add_argument("--num-threads",type=int,default=0)
+    ap.add_argument("--cache-dir",default=DEFAULT_TENSOR_CACHE_DIR,
+                    help="persistent tensor cache (s24 S1): host-side make_cache items keyed by split file "
+                         "path + SHA-256, frame ids, cutoff, skin, backend, builder, dtype and builder-code "
+                         "digests; a hit loads bit-identical tensors")
+    ap.add_argument("--no-cache",action="store_true",help="build tensors in memory, never read or write the cache")
+    ap.add_argument("--batch-frames",dest="batch_frames",action="store_true",default=False,
+                    help="(s24 S3) one batched forward/derivative/backward per optimizer update over the "
+                         "disjoint union of the batch's frames (sparse backend only); off by default")
+    ap.add_argument("--no-batch-frames",dest="batch_frames",action="store_false",
+                    help="the per-structure loop of v0.7.2 (default)")
     ap.add_argument("--no-shuffle",action="store_true")
     return ap
 
@@ -569,10 +708,22 @@ def main():
     split_stats={"train":{},"valid":{},"test":{}}
     cache_kwargs=dict(neighbor_backend=args.neighbor_backend,neighbor_skin=args.neighbor_skin,
                       neighbor_builder=args.neighbor_builder)
-    train_cache=make_cache(train,device,args.cutoff,stats=split_stats["train"],**cache_kwargs)
-    valid_cache=make_cache(valid,device,args.cutoff,stats=split_stats["valid"],**cache_kwargs)
-    test_cache=make_cache(test,device,args.cutoff,stats=split_stats["test"],**cache_kwargs) if test else []
+    cache_report={"train":{},"valid":{},"test":{}}
+
+    def split_cache(name,structures):
+        # frame ids: train may be truncated by --max-train (a prefix of the file).
+        return cached_make_cache(structures,device,args.cutoff,split_path=getattr(args,name),
+                                 frame_ids=list(range(len(structures))),cache_dir=args.cache_dir,
+                                 use_cache=not args.no_cache,stats=split_stats[name],
+                                 report=cache_report[name],**cache_kwargs)
+    train_cache=split_cache("train",train)
+    valid_cache=split_cache("valid",valid)
+    test_cache=split_cache("test",test) if test else []
     cache_seconds=time.perf_counter()-t
+    for name,rep_ in cache_report.items():
+        if rep_:
+            print(f"[CACHE] split={name} enabled={rep_['enabled']} hit={rep_.get('hit')} "
+                  f"seconds={rep_['seconds']:.2f} key={rep_.get('key','-')[:16]}",flush=True)
     print(f"[DATA] tensor_cache_seconds={cache_seconds:.2f} cache_device={device} "
           f"(all three splits)",flush=True)
     if args.neighbor_backend=="sparse":
@@ -627,6 +778,9 @@ def main():
     for path in (log_jsonl,log_csv):
         if path.exists(): path.unlink()
 
+    if args.batch_frames:
+        path="batched" if args.neighbor_backend=="sparse" else "loop (dense backend has no edge list)"
+        print(f"[TRAIN] batch_frames=on update_path={path}",flush=True)
     sampler=CoverageShuffle(len(train),args.seed)
     best=float("inf"); best_epoch=0; stale=0
     epoch_rows=[]; epoch_times=[]; global_step=0
@@ -753,7 +907,8 @@ def main():
         "best_epoch":best_epoch,"best_validation_score":best,
         "training_wall_seconds":training_wall,"total_wall_seconds":total_seconds,
         "mean_epoch_seconds":float(np.mean(epoch_times)) if epoch_times else None,
-        "tensor_cache_seconds":cache_seconds,"split_seconds":split_seconds,
+        "tensor_cache_seconds":cache_seconds,"tensor_cache":cache_report,
+        "batch_frames":bool(args.batch_frames),"split_seconds":split_seconds,
         "data_load_seconds":load_seconds,"test_metrics":test_metrics,
         "checkpoint":str(out),"seed":args.seed,"shuffle":not args.no_shuffle,
         "effective_batch_size":args.batch_size,"stress_per_batch":args.stress_per_batch,

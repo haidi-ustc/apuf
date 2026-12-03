@@ -24,3 +24,6 @@ data/
 *.xyz
 !examples/*.xyz
 references/
+
+# Stage s24 S1: persistent tensor cache (content-addressed, rebuilt on demand).
+results/tensor_cache/

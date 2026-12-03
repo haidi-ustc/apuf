@@ -176,11 +176,39 @@ class APUFInvariant(nn.Module):
 
     def _forward_sparse(self,z,pos,lat,edge_index,edge_shifts):
         """O(E K) edge-list path; edge topology is fixed for this evaluation."""
-        n=z.numel()
         edge_i=edge_index[0].to(device=pos.device,dtype=torch.long)
         edge_j=edge_index[1].to(device=pos.device,dtype=torch.long)
         shifts=edge_shifts.to(device=pos.device,dtype=pos.dtype)
-        dr=pos[edge_i]-(pos[edge_j]+shifts@lat)
+        return self._sparse_atom_energies(z,pos,edge_i,edge_j,shifts,shifts@lat).sum()
+
+    def forward_frames(self, atomic_numbers, positions, cells, strain, atom_frame, edge_index,
+                       edge_shifts, n_frames):
+        """Per-frame energies [B] of B frames concatenated along the atom axis (s24 S3).
+
+        positions [N,3] and atomic_numbers [N] are the frames' atoms in order; atom_frame [N]
+        names each atom's frame; cells and strain are [B,3,3]; edge_index [2,E] is already
+        offset into the concatenated atom numbering and edge_shifts [E,3] are the integer
+        image shifts. Each frame is deformed by its own (I + strain_b) exactly as forward()
+        deforms a single frame, so d(sum_b E_b)/d(strain_b) = dE_b/d(strain_b). Frames share
+        no edges, hence every per-atom quantity equals the single-frame one.
+        """
+        z=atomic_numbers.to(device=positions.device,dtype=torch.long)
+        eye=torch.eye(3,dtype=positions.dtype,device=positions.device)
+        deformation=eye+strain
+        pos=torch.einsum("ni,nji->nj",positions,deformation[atom_frame])
+        lat=cells@deformation.transpose(1,2)
+        edge_i=edge_index[0].to(device=positions.device,dtype=torch.long)
+        edge_j=edge_index[1].to(device=positions.device,dtype=torch.long)
+        shifts=edge_shifts.to(device=positions.device,dtype=positions.dtype)
+        shift_vectors=torch.einsum("ek,ekl->el",shifts,lat[atom_frame[edge_i]])
+        atom_energy=self._sparse_atom_energies(z,pos,edge_i,edge_j,shifts,shift_vectors)
+        return torch.zeros(n_frames,dtype=positions.dtype,device=positions.device).index_add(
+            0,atom_frame,atom_energy)
+
+    def _sparse_atom_energies(self,z,pos,edge_i,edge_j,shifts,shift_vectors):
+        """Per-atom energies of the sparse path; shift_vectors[e] = shifts[e] @ lattice."""
+        n=z.numel()
+        dr=pos[edge_i]-(pos[edge_j]+shift_vectors)
         dist=torch.linalg.vector_norm(dr,dim=-1)
         zero_shift=(shifts.abs().sum(-1)==0)
         valid=~((edge_i==edge_j)&zero_shift)
@@ -238,7 +266,7 @@ class APUFInvariant(nn.Module):
             angular_features.append(self._quadrupole_gram(q))
 
         e_ang=self.angular_readout(torch.cat([x.reshape(n,-1) for x in angular_features],dim=-1)).squeeze(-1)
-        return (e_rad+e_ang+self.atomic_energy[z]).sum()
+        return e_rad+e_ang+self.atomic_energy[z]
 
     def forward(self, atomic_numbers, positions, cell, strain=None, pbc=None,
                 image_shifts=None, edge_index=None, edge_shifts=None):
@@ -341,3 +369,63 @@ def energy_force_stress(model, atomic_numbers, positions, cell, create_graph=Tru
                 if not volume_ok: raise ValueError("periodic cell volume must be nonzero")
             stress=0.5*(dEdeps+dEdeps.T)/volume
     return energy,force,stress
+
+
+def energy_force_stress_batch(model, frames, compute_stress, create_graph=True, volume_guard="sync",
+                              phase=None):
+    """Batched energy_force_stress over B sparse frames (s24 S3, `--batch-frames`).
+
+    frames: list of cache items (z, pos, cell, pbc, edge_index, edge_shifts, volume_ok).
+    compute_stress: list of bools, one per frame. Returns (energies [B], forces list of [N_b,3],
+    stresses list of [3,3] or None) with the same per-frame meaning as B calls of
+    energy_force_stress: E_b, -dE_b/dx_b and (1/V_b) sym(dE_b/d eps_b) for periodic frames whose
+    stress is requested. One forward, one autograd call; no device read except the `sync`
+    volume guard, which checks every requested frame at once (one read per update).
+    """
+    if volume_guard not in VOLUME_GUARDS:
+        raise ValueError(f"volume_guard must be one of {VOLUME_GUARDS}")
+    if len(frames)!=len(compute_stress) or not frames:
+        raise ValueError("one compute_stress flag per frame, at least one frame")
+    if any(f["edge_index"] is None for f in frames):
+        raise ValueError("the batched path needs the sparse edge list for every frame")
+    span=_no_phase if phase is None else phase
+    device=frames[0]["pos"].device
+    dtype=frames[0]["pos"].dtype
+    b=len(frames)
+    counts=[int(f["pos"].shape[0]) for f in frames]
+    offsets=[0]
+    for c in counts[:-1]:
+        offsets.append(offsets[-1]+c)
+    z=torch.cat([f["z"] for f in frames])
+    pos=torch.cat([f["pos"] for f in frames]).detach().requires_grad_(True)
+    cells=torch.stack([f["cell"] for f in frames]).to(dtype)
+    atom_frame=torch.cat([torch.full((c,),k,dtype=torch.long,device=device) for k,c in enumerate(counts)])
+    edge_index=torch.cat([f["edge_index"].to(device=device,dtype=torch.long)+o
+                          for f,o in zip(frames,offsets)],dim=1)
+    edge_shifts=torch.cat([f["edge_shifts"] for f in frames])
+    eps=torch.zeros((b,3,3),dtype=dtype,device=device,requires_grad=True)
+    eps_sym=0.5*(eps+eps.transpose(1,2))
+    periodic=[any(f["pbc"]) for f in frames]
+    wanted=[k for k in range(b) if compute_stress[k] and periodic[k]]
+    with span("energy_forward"):
+        energies=model.forward_frames(z,pos,cells,eps_sym,atom_frame,edge_index,edge_shifts,b)
+    with span("force_stress_derivative"):
+        inputs=[pos,eps] if wanted else [pos]
+        grads=torch.autograd.grad(energies.sum(),inputs,create_graph=create_graph,retain_graph=True)
+    forces=list(torch.split(-grads[0],counts))
+    stresses=[None]*b
+    if wanted:
+        with span("stress_derivative"):
+            volume=torch.linalg.det(cells).abs()
+            if volume_guard=="sync":
+                if not bool(torch.stack([volume[k]>MIN_CELL_VOLUME for k in wanted]).all().detach()):
+                    raise ValueError("periodic cell volume must be nonzero")
+            elif volume_guard=="hostside":
+                flags=[frames[k].get("volume_ok") for k in wanted]
+                if any(v is None for v in flags):
+                    raise ValueError("volume_guard='hostside' needs the cached volume_ok flag")
+                if not all(flags): raise ValueError("periodic cell volume must be nonzero")
+            d=grads[1]
+            for k in wanted:
+                stresses[k]=0.5*(d[k]+d[k].T)/volume[k]
+    return energies,forces,stresses
