@@ -138,14 +138,39 @@ def chgnet_criterion(torch, frames, leaves, lam, stress_per_batch):
     prediction = {"e": torch.stack([e / int(f["natoms"]) for e, f in zip(energies, frames)]),
                   "f": forces, "s": stresses}
 
-    def crit(target_str, e, f, s):
-        return CombinedLoss(target_str=target_str, criterion="MSE", energy_loss_ratio=e,
-                            force_loss_ratio=f, stress_loss_ratio=s, allow_missing_labels=True)
+    import inspect
+    cl_kwargs = set(inspect.signature(CombinedLoss.__init__).parameters)
+    if "allow_missing_labels" not in cl_kwargs:
+        # CHGNet <= 0.3.8 has no label masking: it torch.cat()s every stress row, so a NaN row
+        # poisons the whole term. Emulate the intended semantics (supervise the labelled subset)
+        # by restricting both sides to labelled frames, and record the deviation for the report.
+        keep = [i for i, f in enumerate(frames) if f.get("stress_label") is not None]
+        if keep:
+            targets["s"] = [targets["s"][i] for i in keep]
+            prediction["s"] = [prediction["s"][i] for i in keep]
+        else:
+            # no labelled stress in this fixture: CombinedLoss keys on presence, so drop the key
+            del targets["s"]
 
-    total = crit("efs", lam[0], lam[1], lam[2])(targets, prediction)["loss"]
-    unit = {"energy": crit("e", 1.0, 0.0, 0.0)(targets, prediction)["loss"],
-            "force": crit("f", 1.0, 1.0, 0.0)(targets, prediction)["loss"],
-            "stress": crit("s", 1.0, 0.0, 1.0)(targets, prediction)["loss"]}
+    def crit(keys, e, f, s):
+        # CombinedLoss adds every key present in `targets` regardless of target_str, so isolate
+        # terms by subsetting the dicts rather than by relying on target_str alone.
+        if "s" in keys and "s" not in targets:
+            # anchor to a prediction so the result still carries a grad_fn (autograd probe)
+            anchor = prediction["e"].sum() * 0.0 if "e" in prediction else torch.zeros((), dtype=torch.float64)
+            return anchor + float("nan")   # no labelled stress
+        t = {k: targets[k] for k in keys if k in targets}
+        p = {k: prediction[k] for k in keys if k in prediction}
+        kw = dict(target_str="".join(keys), criterion="MSE", energy_loss_ratio=e,
+                  force_loss_ratio=f, stress_loss_ratio=s)
+        if "allow_missing_labels" in cl_kwargs:
+            kw["allow_missing_labels"] = True
+        return CombinedLoss(**kw)(t, p)["loss"]
+
+    total = crit("efs", lam[0], lam[1], lam[2])
+    unit = {"energy": crit("e", 1.0, 0.0, 0.0),
+            "force": crit("f", 0.0, 1.0, 0.0),
+            "stress": crit("s", 0.0, 0.0, 1.0)}
     return total, unit
 
 
