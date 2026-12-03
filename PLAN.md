@@ -252,6 +252,24 @@ The coding agent must work in short phases. At the beginning of every phase:
 9. Update the phase checklist and evidence ledger.
 10. Stop at a failed gate; do not silently proceed to dependent work.
 
+### 3.1a Role split (owner instruction, 2026-12-03)
+
+Five top-level goals in §0.2 are the standing frame for every stage; a stage that cannot be traced to
+one of them is out of scope, and no stage may trade goal 1 (compact low-rank invariants) or goal 2
+(single scalar energy) for a benchmark number.
+
+- **Claude is the developer agent** for every stage: plan revision, code, tests, docs, commit content.
+- **Codex reviews and debates with Claude only at the beginning of a stage**, on the plan and its
+  update — not during implementation and not as the end-of-stage gate. The stage-start exchange is:
+  driver writes the stage plan → codex reads it read-only and files findings → Claude answers them and
+  revises the plan → codex gets one further pass on the revision if the driver judges the objections
+  material. Implementation starts only when the plan has survived that exchange.
+- **The driver owns verification**: it runs the suite, the Lean typecheck, and every measurement on the
+  GPU host, and it is the only party that reports numbers. A green suite is a regression signal, not a
+  physics validation; stages are closed by measured evidence, not by the developer's summary.
+- Roles are implemented by `driver/bin/stage_drive.sh`: the default path runs Claude as developer, and
+  `--review` runs Codex read-only. The driver alone commits (§3.3).
+
 ### 3.2 Required repository documents
 
 Maintain these files in the repository:
