@@ -7,8 +7,11 @@ import numpy as np
 import torch
 
 GPA_PER_EV_A3 = 160.21766208  # 1 eV/A^3 in GPa
-from src.apuf_invariant import APUFInvariant, energy_force_stress
+from src.apuf_invariant import APUFInvariant, VOLUME_GUARDS, energy_force_stress, host_volume_ok
 from src.data_pipeline import _sha256, load_ase_atoms, prepare_dataset
+from tools.provenance import run_provenance
+
+DEFAULT_ENVELOPE_DECAY = 2.0  # APUFInvariant(decay=2.0); every checkpoint before s24 used it
 
 
 def code_version():
@@ -54,6 +57,8 @@ def checkpoint_provenance(args, git, model):
         "loss": {"lambda_energy": args.lambda_energy, "lambda_force": args.lambda_force,
                  "lambda_stress": args.lambda_stress, "stress_loss_unit": args.stress_loss_unit,
                  "stress_per_batch": args.stress_per_batch},
+        "volume_guard": getattr(args, "volume_guard", "sync"),
+        "envelope_decay_A": getattr(args, "envelope_decay", DEFAULT_ENVELOPE_DECAY),
         "precision": {"dtype": str(parameter.dtype), "device": str(parameter.device),
                       "tf32_requested": args.tf32,
                       "matmul_allow_tf32": torch.backends.cuda.matmul.allow_tf32,
@@ -173,6 +178,9 @@ def make_cache(structures, device, cutoff, image_range=1, neighbor_backend="spar
             "stress":None if stress is None else torch.as_tensor(stress,dtype=torch.float32),
             "natoms":len(atoms),
         }
+        # Host-side stress volume guard (s24 I2, --volume-guard hostside): the predicate the
+        # sync guard reads back from the device, evaluated once here on the CPU cell.
+        item["volume_ok"]=host_volume_ok(item["cell"]) if any(pbc_tuple) else None
         add("tensors",t)
         if device.type=="cuda":
             t=tick()
@@ -222,20 +230,15 @@ def stress_residual_for_loss(prediction, target, unit="eV_A3"):
     raise ValueError(f"unsupported stress_loss_unit={unit!r}")
 
 
-def training_sample_loss(model, item, do_stress, batch_n, stress_n,
-                         lambda_energy, lambda_force, lambda_stress,
-                         stress_loss_unit="eV_A3"):
-    """Loss of one structure exactly as the training loop accumulates it.
+def sample_criterion(energy, force, stress, item, do_stress, batch_n, stress_n,
+                     lambda_energy, lambda_force, lambda_stress, stress_loss_unit="eV_A3"):
+    """APUF's training criterion for one structure, in prediction space.
 
+    energy is the total energy (eV), force [N,3] (eV/A), stress [3,3] (eV/A^3) or None;
+    item supplies the labels and natoms. Summed over a batch this is exactly
+    tools/reference_loss.py (stage s24 I3; tests/test_reference_loss_conformance.py).
     Returns (loss, le, lf, ls) with ls None when no stress term was added.
-    The caller calls loss.backward(); tools/diagnose_v071.py grad-parity uses
-    this same function so its parameter gradients are the training gradients.
     """
-    energy,force,stress=energy_force_stress(
-        model,item["z"],item["pos"],item["cell"],create_graph=True,
-        pbc=item["pbc"],compute_stress=do_stress,image_shifts=item["image_shifts"],
-        edge_index=item["edge_index"],edge_shifts=item["edge_shifts"]
-    )
     le=(energy/item["natoms"]-item["energy"]/item["natoms"]).square()
     lf=(force-item["force"]).square().mean()
     loss=(lambda_energy*le+lambda_force*lf)/batch_n
@@ -248,7 +251,81 @@ def training_sample_loss(model, item, do_stress, batch_n, stress_n,
     return loss,le,lf,ls
 
 
-def evaluate(model, cache, device, include_symmetric_stress=False):
+def training_sample_loss(model, item, do_stress, batch_n, stress_n,
+                         lambda_energy, lambda_force, lambda_stress,
+                         stress_loss_unit="eV_A3", volume_guard="sync", phase=None):
+    """Loss of one structure exactly as the training loop accumulates it.
+
+    Returns (loss, le, lf, ls) with ls None when no stress term was added.
+    The caller calls loss.backward(); tools/diagnose_v071.py grad-parity uses
+    this same function so its parameter gradients are the training gradients.
+    """
+    energy,force,stress=energy_force_stress(
+        model,item["z"],item["pos"],item["cell"],create_graph=True,
+        pbc=item["pbc"],compute_stress=do_stress,image_shifts=item["image_shifts"],
+        edge_index=item["edge_index"],edge_shifts=item["edge_shifts"],
+        volume_guard=volume_guard,volume_ok=item.get("volume_ok"),phase=phase
+    )
+    return sample_criterion(energy,force,stress,item,do_stress,batch_n,stress_n,
+                            lambda_energy,lambda_force,lambda_stress,stress_loss_unit)
+
+
+def _no_phase(name):
+    from contextlib import nullcontext
+    return nullcontext()
+
+
+def optimizer_update(model, opt, train_cache, batch_indices, args, device, phase=None):
+    """One optimizer update over batch_indices (gradient accumulation, clip, step).
+
+    The body of the v0.7.2 training loop, factored out unchanged so that
+    tools/profile_step.py and tools/sync_census.py time and census the real update.
+    phase (profiling only) wraps "loss_backward" and "clip_and_optimizer" and is passed
+    down to energy_force_stress. Returns the detached batch statistics.
+    """
+    span=_no_phase if phase is None else phase
+    volume_guard=getattr(args,"volume_guard","sync")
+    batch_n=len(batch_indices)
+    # Select stress-labelled structures independently of energy/force order.
+    stress_candidates=[ix for ix in batch_indices if train_cache[ix]["stress"] is not None]
+    stress_selected=set(stress_candidates[:args.stress_per_batch])
+    opt.zero_grad(set_to_none=True)
+    batch_loss_value=torch.zeros((),device=device)
+    batch_e_value=torch.zeros((),device=device)
+    batch_f_value=torch.zeros((),device=device)
+    batch_s_values=[]
+    stress_samples=0
+
+    for ix in batch_indices:
+        item=train_cache[ix]
+        do_stress=ix in stress_selected
+        loss,le,lf,ls=training_sample_loss(
+            model,item,do_stress,batch_n,len(stress_selected),
+            args.lambda_energy,args.lambda_force,args.lambda_stress,
+            args.stress_loss_unit,volume_guard=volume_guard,phase=phase)
+        if ls is not None:
+            stress_samples+=1
+            batch_s_values.append(ls.detach())
+        with span("loss_backward"):
+            loss.backward()
+        batch_loss_value=batch_loss_value+loss.detach()
+        batch_e_value=batch_e_value+le.detach()/batch_n
+        batch_f_value=batch_f_value+lf.detach()/batch_n
+
+    with span("clip_and_optimizer"):
+        if args.grad_clip>0:
+            grad_norm=torch.nn.utils.clip_grad_norm_(model.parameters(),args.grad_clip)
+        else:
+            grad_norm=torch.linalg.vector_norm(torch.stack([
+                p.grad.detach().norm() for p in model.parameters() if p.grad is not None
+            ])) if any(p.grad is not None for p in model.parameters()) else torch.zeros((),device=device)
+        opt.step()
+    return {"loss":batch_loss_value,"energy":batch_e_value,"force":batch_f_value,
+            "stress_values":batch_s_values,"grad_norm":grad_norm.detach(),
+            "stress_samples":stress_samples,"frames":batch_n}
+
+
+def evaluate(model, cache, device, include_symmetric_stress=False, volume_guard="sync"):
     """Aggregate errors on device and synchronize only once per split."""
     e_sum=torch.zeros((),device=device)
     f_sum=torch.zeros((),device=device)
@@ -264,7 +341,8 @@ def evaluate(model, cache, device, include_symmetric_stress=False):
                 model,item["z"],item["pos"],item["cell"],
                 create_graph=False,pbc=item["pbc"],compute_stress=item["stress"] is not None,
                 image_shifts=item["image_shifts"],
-                edge_index=item["edge_index"],edge_shifts=item["edge_shifts"]
+                edge_index=item["edge_index"],edge_shifts=item["edge_shifts"],
+                volume_guard=volume_guard,volume_ok=item.get("volume_ok")
             )
         e_sum=e_sum+(energy.detach()/item["natoms"]-item["energy"]/item["natoms"]).abs()
         f_sum=f_sum+(force.detach()-item["force"]).abs().sum()
@@ -374,6 +452,10 @@ def build_arg_parser():
     ap.add_argument("--rank",type=int,default=8)
     ap.add_argument("--radial-channels",type=int,default=4)
     ap.add_argument("--cutoff",type=float,default=5.0)
+    ap.add_argument("--envelope-decay",type=float,default=DEFAULT_ENVELOPE_DECAY,
+                    help="decay length (A) in the pair envelope fc(r)*exp(-r/decay); cutoff, Gaussian "
+                         "centres/widths and edges do not depend on it (s24 W2 arm a). "
+                         "Saved in the checkpoint config as 'decay'.")
     ap.add_argument("--radial-scalars",dest="radial_scalars",action="store_true",default=True,
                     help="append K per-atom Gaussian radial densities to the radial readout "
                          "(default on since v0.6.7; flag kept so older command lines still work)")
@@ -396,6 +478,10 @@ def build_arg_parser():
                     help="sparse graph builder; numpy is exact image-shell enumeration and "
                          "falls back to ASE for non-periodic/degenerate cells or >2e6 candidates")
     ap.add_argument("--device",default="auto",choices=["auto","cpu","cuda"])
+    ap.add_argument("--volume-guard",choices=list(VOLUME_GUARDS),default="sync",
+                    help="degenerate-cell check before stress = (1/V) dE/deps: sync reads V>1e-12 back "
+                         "from the device per stressed frame (v0.7.2); hostside uses the same predicate "
+                         "evaluated on the CPU cell at cache time; off skips it. E/F/S are identical.")
     ap.add_argument("--tf32",choices=["on","off"],default="off",
                     help="TF32 matmul mode; off is recommended for stress/strain parity")
     ap.add_argument("--grad-clip",type=float,default=10.0,
@@ -433,6 +519,7 @@ def main():
     if args.stress_per_batch is None:
         args.stress_per_batch=args.batch_size
     if args.stress_per_batch<0: ap.error("--stress-per-batch must be >=0")
+    if not args.envelope_decay>0: ap.error("--envelope-decay must be > 0")
     if min(args.score_energy_scale,args.score_force_scale,args.score_stress_scale)<=0:
         ap.error("score scales must be positive")
 
@@ -511,11 +598,13 @@ def main():
     max_z=max(int(a.numbers.max()) for a in train+valid+test)
     model=APUFInvariant(max_z=max(118,max_z),hidden=args.hidden,rank=args.rank,
                         radial_channels=args.radial_channels,cutoff=args.cutoff,
+                        decay=args.envelope_decay,
                         radial_scalars=args.radial_scalars,radial_species=args.radial_species,
                         angular_quadrupole=args.angular_quadrupole,
                         angular_species_rank=args.angular_species_rank).to(device=device,dtype=torch.float32)
     print(f"[MODEL] parameters={sum(p.numel() for p in model.parameters())} hidden={args.hidden} "
           f"rank={args.rank} radial_channels={args.radial_channels} cutoff={args.cutoff} "
+          f"envelope_decay={args.envelope_decay} "
           f"radial_scalars={args.radial_scalars} radial_species={args.radial_species} "
           f"angular_quadrupole={args.angular_quadrupole} angular_species_rank={args.angular_species_rank} "
           f"neighbor_backend={args.neighbor_backend}",flush=True)
@@ -567,53 +656,21 @@ def main():
 
         for batch_start in range(0,len(indices),args.batch_size):
             batch_indices=indices[batch_start:batch_start+args.batch_size]
-            batch_n=len(batch_indices)
-            # Select stress-labelled structures independently of energy/force order.
-            stress_candidates=[ix for ix in batch_indices if train_cache[ix]["stress"] is not None]
-            stress_selected=set(stress_candidates[:args.stress_per_batch])
-            opt.zero_grad(set_to_none=True)
-            batch_loss_value=torch.zeros((),device=device)
-            batch_e_value=torch.zeros((),device=device)
-            batch_f_value=torch.zeros((),device=device)
-            batch_s_values=[]
-
-            for ix in batch_indices:
-                item=train_cache[ix]
-                do_stress=ix in stress_selected
-                loss,le,lf,ls=training_sample_loss(
-                    model,item,do_stress,batch_n,len(stress_selected),
-                    args.lambda_energy,args.lambda_force,args.lambda_stress,
-                    args.stress_loss_unit)
-                if ls is not None:
-                    stress_sample_count+=1
-                    batch_s_values.append(ls.detach())
-                loss.backward()
-                batch_loss_value=batch_loss_value+loss.detach()
-                batch_e_value=batch_e_value+le.detach()/batch_n
-                batch_f_value=batch_f_value+lf.detach()/batch_n
-                global_step+=1
-
-            if args.grad_clip>0:
-                grad_norm=torch.nn.utils.clip_grad_norm_(model.parameters(),args.grad_clip)
-                grad_norms.append(grad_norm.detach())
-            else:
-                grad_norm=torch.linalg.vector_norm(torch.stack([
-                    p.grad.detach().norm() for p in model.parameters() if p.grad is not None
-                ])) if any(p.grad is not None for p in model.parameters()) else torch.zeros((),device=device)
-                grad_norms.append(grad_norm.detach())
-            opt.step()
+            update=optimizer_update(model,opt,train_cache,batch_indices,args,device)
+            stress_sample_count+=update["stress_samples"]
+            global_step+=update["frames"]
+            grad_norms.append(update["grad_norm"])
             optimizer_updates+=1
-            losses.append(batch_loss_value.detach())
-            e_losses.append(batch_e_value.detach())
-            f_losses.append(batch_f_value.detach())
-            if batch_s_values:
-                batch_s_values=torch.stack(batch_s_values).mean()
-                s_losses.append(batch_s_values.detach())
+            losses.append(update["loss"].detach())
+            e_losses.append(update["energy"].detach())
+            f_losses.append(update["force"].detach())
+            if update["stress_values"]:
+                s_losses.append(torch.stack(update["stress_values"]).mean().detach())
 
         sync(device)
         train_seconds=time.perf_counter()-epoch_start
         valid_start=time.perf_counter()
-        metrics=evaluate(model,valid_cache,device)
+        metrics=evaluate(model,valid_cache,device,volume_guard=args.volume_guard)
         sync(device)
         valid_seconds=time.perf_counter()-valid_start
         epoch_seconds=time.perf_counter()-epoch_start
@@ -661,6 +718,7 @@ def main():
             torch.save({"state_dict":model.state_dict(),"config":{
                 "max_z":model.max_z,"hidden":args.hidden,"rank":args.rank,
                 "radial_channels":args.radial_channels,"cutoff":args.cutoff,
+                "decay":float(args.envelope_decay),
                 "radial_scalars":bool(args.radial_scalars),
                 "radial_species":bool(args.radial_species),
                 "angular_quadrupole":bool(args.angular_quadrupole),
@@ -685,7 +743,7 @@ def main():
     if out.exists():
         best_ckpt=load_checkpoint(out,device)
         model.load_state_dict(best_ckpt["state_dict"])
-    test_metrics=evaluate(model,test_cache,device) if test_cache else None
+    test_metrics=evaluate(model,test_cache,device,volume_guard=args.volume_guard) if test_cache else None
     total_seconds=time.perf_counter()-total_start
     summary={
         "started":started,"finished":stamp(),"device":str(device),
@@ -705,6 +763,14 @@ def main():
         "lambda_energy":args.lambda_energy,"lambda_force":args.lambda_force,
         "lambda_stress":args.lambda_stress,"stress_loss_unit":args.stress_loss_unit,
         "tf32":args.tf32,"grad_clip":args.grad_clip,"clip_stats":args.clip_stats,
+        "volume_guard":args.volume_guard,"envelope_decay_A":args.envelope_decay,
+        "rank":args.rank,"hidden":args.hidden,
+        # Units (s24 F4): one "step" of --max-steps-per-epoch is one structure, not one update.
+        "structures_visited":int(sum(r["steps"] for r in epoch_rows)),
+        "train_structures_per_second":(sum(r["steps"] for r in epoch_rows)/
+                                       max(sum(r["train_seconds"] for r in epoch_rows),1e-9)),
+        "structures_per_second_including_validation":(sum(r["steps"] for r in epoch_rows)/
+                                                      max(training_wall,1e-9)),
         "stress_loss_equivalent_eV_A3_weight":(
             args.lambda_stress * GPA_PER_EV_A3**2 if args.stress_loss_unit=="GPa"
             else args.lambda_stress
@@ -718,7 +784,8 @@ def main():
         "radial_scalars":bool(args.radial_scalars),
         "parameters":int(sum(p.numel() for p in model.parameters() if p.requires_grad)),
         "code_version":code_version(),
-        "optimizer_updates_per_epoch":int(np.ceil(steps_per_epoch/args.batch_size))
+        "optimizer_updates_per_epoch":int(np.ceil(steps_per_epoch/args.batch_size)),
+        "provenance":run_provenance(device=device),
     }
     summary_path.write_text(json.dumps(summary,indent=2),encoding="utf-8")
     print("[SUMMARY] "+json.dumps(summary,ensure_ascii=False,indent=2),flush=True)

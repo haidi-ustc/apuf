@@ -9,6 +9,9 @@ import argparse, json, os, subprocess, sys, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0,str(ROOT))
+from tools.provenance import run_provenance  # noqa: E402
 GPA=160.21766208
 
 
@@ -72,7 +75,13 @@ def build_parser():
     ap.add_argument("--common-force-weight",type=float,default=1.0,
                     help="force loss weight forwarded to all three models")
     ap.add_argument("--common-stress-weight",type=float,default=0.1,
-                    help="stress loss weight (GPa^2 MSE) forwarded to all three models")
+                    help="stress loss weight (GPa^2 MSE) forwarded to all three models; with "
+                         "--stress-weight-calibrated it is the reference-loss weight lambda_S")
+    ap.add_argument("--stress-weight-calibrated",default=None,
+                    help="results/s24/calibration.json from tools/criterion_conformance.py merge: "
+                         "each model gets the stress weight at which its own criterion's stress term "
+                         "equals the reference term at --common-stress-weight (s24 I3). Each model "
+                         "still trains in its own loop with its own optimizer, scheduler, clip and EMA.")
     ap.add_argument("--apuf-grad-clip",type=float,default=1.0)
     ap.add_argument("--apuf-hidden",type=int,default=64)
     ap.add_argument("--apuf-rank",type=int,default=8)
@@ -81,13 +90,22 @@ def build_parser():
                     help="forwarded as train_apuf.py --angular-species-rank (trainer default 4)")
     ap.add_argument("--apuf-cutoff",type=float,default=5.0,
                     help="forwarded as train_apuf.py --cutoff (trainer default 5.0)")
+    ap.add_argument("--apuf-envelope-decay",type=float,default=None,
+                    help="forwarded as train_apuf.py --envelope-decay when given (trainer default 2.0)")
     ap.add_argument("--mattersim-units",type=int,default=36)
     ap.add_argument("--chgnet-dim",type=int,default=40)
     ap.add_argument("--chgnet-n-conv",type=int,default=2)
     return ap
 
 
-def apuf_command(a, train, valid, test, ckpt):
+def _stress_weight(a, framework, stress_weight):
+    if stress_weight is not None:
+        return stress_weight
+    weights=getattr(a,"_calibrated_stress_weights",None) or {}
+    return weights.get(framework,a.common_stress_weight)
+
+
+def apuf_command(a, train, valid, test, ckpt, stress_weight=None):
     """train_apuf.py argv. Every architecture and loss flag is explicit so the run JSON
     reproduces the row; the forwarded defaults equal train_apuf.py's own defaults."""
     cmd=[str(ROOT/"train_apuf.py"),"--train",str(train),"--valid",str(valid)]
@@ -101,15 +119,17 @@ def apuf_command(a, train, valid, test, ckpt):
         "--angular-species-rank",str(a.apuf_angular_species_rank),
         "--cutoff",str(a.apuf_cutoff),
         "--lambda-energy","1.0","--lambda-force",str(a.common_force_weight),
-        "--lambda-stress",str(a.common_stress_weight),"--stress-loss-unit","GPa",
+        "--lambda-stress",str(_stress_weight(a,"apuf",stress_weight)),"--stress-loss-unit","GPa",
         "--stress-per-batch",str(a.batch_size),"--grad-clip",str(a.apuf_grad_clip),
         "--tf32","off","--neighbor-backend","sparse","--neighbor-skin",str(a.neighbor_skin),
         "--out",str(ckpt),
     ]
+    if getattr(a,"apuf_envelope_decay",None) is not None:
+        cmd+=["--envelope-decay",str(a.apuf_envelope_decay)]
     return cmd
 
 
-def mattersim_command(a, train, valid, test, out):
+def mattersim_command(a, train, valid, test, out, stress_weight=None):
     return [
         str(ROOT/"benchmarks/compare_mattersim_scratch.py"),
         "--train",str(train),"--valid",str(valid),"--test",str(test),
@@ -117,12 +137,13 @@ def mattersim_command(a, train, valid, test, out):
         "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
         "--units",str(a.mattersim_units),
         "--force-loss-ratio",str(a.common_force_weight),
-        "--stress-loss-ratio",str(a.common_stress_weight),
+        "--stress-loss-ratio",str(_stress_weight(a,"mattersim",stress_weight)),
         "--out",str(out),
+        "--save-checkpoint",str(Path(out).with_name("mattersim_best.pt")),
     ]
 
 
-def chgnet_command(a, train, valid, test, out):
+def chgnet_command(a, train, valid, test, out, stress_weight=None):
     return [
         str(ROOT/"benchmarks/compare_chgnet_scratch.py"),
         "--train",str(train),"--valid",str(valid),"--test",str(test),
@@ -130,9 +151,40 @@ def chgnet_command(a, train, valid, test, out):
         "--lr",str(a.lr),"--batch-size",str(a.batch_size),"--seed",str(a.seed),"--device",a.device,
         "--dim",str(a.chgnet_dim),"--n-conv",str(a.chgnet_n_conv),
         "--force-loss-ratio",str(a.common_force_weight),
-        "--stress-loss-ratio",str(a.common_stress_weight),
+        "--stress-loss-ratio",str(_stress_weight(a,"chgnet",stress_weight)),
         "--out",str(out),
+        "--save-checkpoint",str(Path(out).with_name("chgnet_best.pt")),
     ]
+
+
+def objective_calibration(a):
+    """Per-framework stress weights from --stress-weight-calibrated (None: nominal weights).
+
+    Returns {framework: record}; also stores {framework: weight} on a._calibrated_stress_weights.
+    A framework whose stress term is not steerable by its weight stops the run: the custom-loop
+    fallback needs a separate decision (s24 driver scope decision)."""
+    a._calibrated_stress_weights={}
+    if not a.stress_weight_calibrated:
+        return {name:{"status":"nominal weights, objective not calibrated",
+                      "stress_weight":a.common_stress_weight}
+                for name in ("apuf","mattersim","chgnet")}
+    from tools.criterion_conformance import stress_weight_for
+    calibration=read_json(a.stress_weight_calibrated)
+    records={}
+    for name in ("apuf","mattersim","chgnet"):
+        if getattr(a,"skip_"+name):
+            continue
+        weight=stress_weight_for(calibration,name,a.common_stress_weight)
+        entry=calibration["frameworks"][name]
+        a._calibrated_stress_weights[name]=weight
+        records[name]={"status":"objective: "+entry["status"],
+                       "reference_lambda_stress":a.common_stress_weight,
+                       "nominal_stress_weight":a.common_stress_weight,
+                       "calibrated_stress_weight":weight,
+                       "stress_factor":entry["stress_factor"],
+                       "terms_varying_with_batch":entry.get("terms_varying_with_batch",[]),
+                       "term_ratios":entry.get("terms")}
+    return records
 
 
 def _sha256(path):
@@ -154,6 +206,7 @@ def main(argv=None):
         ap.error("without --test only APUF can run (pass --skip-mattersim --skip-chgnet); "
                  "the comparator scripts always score a test file")
 
+    calibration=objective_calibration(a)
     out=Path(a.out_dir).resolve(); out.mkdir(parents=True,exist_ok=True)
     train=Path(a.train).resolve(); valid=Path(a.valid).resolve()
     test=Path(a.test).resolve() if a.test is not None else None
@@ -187,6 +240,7 @@ def main(argv=None):
                                                    "cutoff":a.apuf_cutoff},
                                    "grad_clip":a.apuf_grad_clip,
                                    "test_sealed":test is None,
+                                   "objective":calibration.get("apuf"),
                                    "checkpoint_selection":"APUF normalized E/F/S validation score"}))
         timings["apuf_process_wall_seconds"]=elapsed
 
@@ -201,6 +255,8 @@ def main(argv=None):
                                   {"result":str(ms_out),"loss_profile":common,
                                    "normalizer":result.get("config",{}).get("normalize"),
                                    "force_rms_normalization":result.get("config",{}).get("force_rms_normalization"),
+                                   "objective":calibration.get("mattersim"),
+                                   "checkpoint":result.get("checkpoint"),
                                    "checkpoint_selection":result.get("selection","lowest MatterSim val_loss, EMA weights")}))
         timings["mattersim_process_wall_seconds"]=elapsed
 
@@ -214,6 +270,8 @@ def main(argv=None):
                                   result.get("wall_seconds"),result.get("test",{}),
                                   {"result":str(ch_out),"loss_profile":common,
                                    "atomref":result.get("atomref"),
+                                   "objective":calibration.get("chgnet"),
+                                   "checkpoint":result.get("checkpoint"),
                                    "checkpoint_selection":"lowest CHGNet validation energy MAE (bestE)"}))
         timings["chgnet_process_wall_seconds"]=elapsed
 
@@ -227,7 +285,9 @@ def main(argv=None):
                   "batch_size":a.batch_size,"seed":a.seed,"device":a.device,
                   "initial_learning_rate":a.lr},
         "common_loss_profile":common,
+        "objective_calibration":{"source":a.stress_weight_calibrated,"per_model":calibration},
         "rows":rows,"process_wall_seconds":timings,
+        "provenance":run_provenance(device=a.device,argv=argv),
         "comparability_notes":[
             "All frameworks use MSE with energy per atom, forces in eV/A, and stress optimization in GPa^2.",
             "APUF converts its eV/A^3 stress residual to GPa before applying lambda_stress; test metrics remain in both eV/A^3 and GPa.",

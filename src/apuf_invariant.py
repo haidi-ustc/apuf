@@ -11,6 +11,7 @@ must contain every periodic pair within cutoff + skin, including periodic
 self-images but excluding only (i == j, zero lattice shift).
 """
 from __future__ import annotations
+from contextlib import nullcontext
 from itertools import product
 import torch
 from torch import nn
@@ -278,9 +279,41 @@ def model_from_config(config):
     return APUFInvariant(**config)
 
 
+VOLUME_GUARDS=("sync","hostside","off")
+MIN_CELL_VOLUME=1e-12
+
+
+def _no_phase(name):
+    return nullcontext()
+
+
+def host_volume_ok(cell):
+    """Host-side form of the stress volume guard: |det(cell)| > 1e-12, evaluated on a CPU
+    tensor (the cached cell before transfer), so the training step never reads the device."""
+    cell=torch.as_tensor(cell)
+    if cell.device.type!="cpu":
+        raise ValueError("host_volume_ok expects the CPU copy of the cell")
+    return bool((torch.linalg.det(cell).abs()>MIN_CELL_VOLUME).item())
+
+
 def energy_force_stress(model, atomic_numbers, positions, cell, create_graph=True,
                         pbc=None, compute_stress=True, image_shifts=None,
-                        edge_index=None, edge_shifts=None):
+                        edge_index=None, edge_shifts=None, volume_guard="sync",
+                        volume_ok=None, phase=None):
+    """Energy, forces -dE/dx and stress (1/V) dE/d(eps) from one scalar energy.
+
+    volume_guard selects how a degenerate periodic cell is rejected before dividing by V
+    (stage s24 I2; identical E/F/S in every mode):
+      sync      (default, v0.7.2 behaviour) reads (V > 1e-12) back from the device;
+      hostside  uses `volume_ok`, the same predicate evaluated once on the host when the
+                frame was cached (train_apuf.make_cache), so no device read happens here;
+      off       skips the check.
+    phase, if given, is called as a context manager around "energy_forward",
+    "force_derivative" and "stress_derivative" (profiling only; no effect on values).
+    """
+    if volume_guard not in VOLUME_GUARDS:
+        raise ValueError(f"volume_guard must be one of {VOLUME_GUARDS}")
+    span=_no_phase if phase is None else phase
     pos=positions.detach().clone().requires_grad_(True)
     eps=torch.zeros((3,3),dtype=pos.dtype,device=pos.device,requires_grad=True)
     eps_sym=0.5*(eps+eps.T)
@@ -290,13 +323,21 @@ def energy_force_stress(model, atomic_numbers, positions, cell, create_graph=Tru
     if edge_index is not None:
         model_kwargs["edge_index"]=edge_index
         model_kwargs["edge_shifts"]=edge_shifts
-    energy=model(atomic_numbers,pos,cell,**model_kwargs)
-    force=-torch.autograd.grad(energy,pos,create_graph=create_graph,retain_graph=True)[0]
+    with span("energy_forward"):
+        energy=model(atomic_numbers,pos,cell,**model_kwargs)
+    with span("force_derivative"):
+        force=-torch.autograd.grad(energy,pos,create_graph=create_graph,retain_graph=True)[0]
     stress=None
     periodic=any(pbc) if isinstance(pbc,(tuple,list)) else bool(torch.as_tensor(pbc if pbc is not None else [True,True,True]).any())
     if compute_stress and periodic:
-        dEdeps=torch.autograd.grad(energy,eps,create_graph=create_graph,retain_graph=True)[0]
-        volume=torch.linalg.det(cell).abs()
-        if not bool((volume>1e-12).detach()): raise ValueError("periodic cell volume must be nonzero")
-        stress=0.5*(dEdeps+dEdeps.T)/volume
+        with span("stress_derivative"):
+            dEdeps=torch.autograd.grad(energy,eps,create_graph=create_graph,retain_graph=True)[0]
+            volume=torch.linalg.det(cell).abs()
+            if volume_guard=="sync":
+                if not bool((volume>MIN_CELL_VOLUME).detach()): raise ValueError("periodic cell volume must be nonzero")
+            elif volume_guard=="hostside":
+                if volume_ok is None:
+                    raise ValueError("volume_guard='hostside' needs the cached volume_ok flag")
+                if not volume_ok: raise ValueError("periodic cell volume must be nonzero")
+            stress=0.5*(dEdeps+dEdeps.T)/volume
     return energy,force,stress

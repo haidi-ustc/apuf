@@ -13,6 +13,8 @@ report-only, 1 = a parity gate failed, 2 = the check was vacuous):
   grad-parity    parameter gradients of the training loss (create_graph=True,
                  loss.backward(), via train_apuf.training_sample_loss) under
                  several graph configurations, compared with config 0.
+  seed-sd        (stage s24 I1) validation-split seed sd and the 2×sd kill margin
+                 from eval-ckpt reports of several seed runs (tools/seed_sd.py).
   grad-balance   (stage v0.7.3, plan v2 step 0c) per-term weighted gradients
                  g_E, g_F, g_S of the training objective on a fixed, seeded
                  panel of full training batches: pre-clip norms, pairwise
@@ -289,7 +291,9 @@ def _per_frame_predictions(model, cache, device):
                 model,item["z"],item["pos"],item["cell"],create_graph=False,pbc=item["pbc"],
                 compute_stress=item["stress"] is not None,image_shifts=item["image_shifts"],
                 edge_index=item["edge_index"],edge_shifts=item["edge_shifts"])
+        cell64=item["cell"].double().cpu().numpy()
         out.append({
+            "volume":float(abs(np.linalg.det(cell64))) if any(item["pbc"]) else None,
             "energy_per_atom":float(energy.detach().item())/item["natoms"],
             "force":force.detach().double().cpu().numpy(),
             "stress":None if stress is None else stress.detach().double().cpu().numpy(),
@@ -313,20 +317,35 @@ def _aggregate(preds):
             "edges":int(sum(p["edges"] or 0 for p in preds))}
 
 
-PER_FRAME_COLUMNS=("split","index","natoms","config","skin_A","builder","label_energy_per_atom_eV",
-                   "energy_residual_eV_atom","force_mae_eV_A","force_components",
-                   "force_label_abs_mean_eV_A","stress_mae_eV_A3","stress_components",
-                   "stress_label_abs_mean_eV_A3","edges")
+from tools.per_frame_schema import (IDENTITY_COLUMNS, SIGNED_STRESS_COLUMNS, frame_identity,
+                                    identity_columns, signed_stress_columns)
+
+PER_FRAME_COLUMNS=(("split","index","natoms","config","skin_A","builder","label_energy_per_atom_eV",
+                    "energy_residual_eV_atom","force_mae_eV_A","force_components",
+                    "force_label_abs_mean_eV_A","stress_mae_eV_A3","stress_components",
+                    "stress_label_abs_mean_eV_A3","edges")
+                   +IDENTITY_COLUMNS+SIGNED_STRESS_COLUMNS)
 
 
-def per_frame_rows(split, config_index, config, preds):
+def per_frame_rows(split, config_index, config, preds, identities=None, model="apuf"):
     """One row per frame. Residual = prediction - label. Force and stress MAEs are
     per-frame means over Cartesian components / all nine tensor entries, so
-    sum(mae*components)/sum(components) reproduces the pooled metrics."""
+    sum(mae*components)/sum(components) reproduces the pooled metrics.
+
+    s24 I1: the signed stress residual is exported as nine entries, the six symmetric
+    components, the hydrostatic part and the deviatoric part (tools/per_frame_schema.py),
+    with frame id, group, volume and number density for pairing across models."""
     rows=[]
+    identities=identities or [("","")]*len(preds)
     for index,p in enumerate(preds):
         force_err=np.abs(p["force"]-p["label_force"])
         has_stress=p["stress"] is not None and p["label_stress"] is not None
+        natoms=int(p["label_force"].shape[0])
+        frame_id,group=identities[index]
+        extra=identity_columns(model,frame_id,group,natoms,p.get("volume"))
+        extra.update(signed_stress_columns(
+            (p["stress"]-p["label_stress"]).tolist() if has_stress else None,
+            p["label_stress"].tolist() if has_stress else None))
         rows.append({
             "split":split,"index":index,"natoms":int(p["label_force"].shape[0]),
             "config":config_index,"skin_A":config["skin"],"builder":config["builder"],
@@ -338,6 +357,7 @@ def per_frame_rows(split, config_index, config, preds):
             "stress_components":int(p["label_stress"].size) if has_stress else 0,
             "stress_label_abs_mean_eV_A3":float(np.abs(p["label_stress"]).mean()) if has_stress else "",
             "edges":"" if p["edges"] is None else p["edges"],
+            **extra,
         })
     return rows
 
@@ -393,13 +413,21 @@ def cmd_eval_ckpt(args):
     frame_rows=[]
     code=0
     for name,atoms_list in groups:
+        identities=None
+        if args.per_frame_out and args.split_dir and not args.fixture:
+            real=("train" if name.startswith("train_first") else name)
+            if real=="train" and name!="train":
+                ids=frame_identity(args.split_dir,"train",len(_load_split(args.split_dir,"train")),args.card)
+                identities=ids[:len(atoms_list)]
+            else:
+                identities=frame_identity(args.split_dir,real,len(atoms_list),args.card)
         preds=[]
         for cfg in configs:
             cache=make_cache(atoms_list,device,model.cutoff,neighbor_backend="sparse",
                              neighbor_skin=cfg["skin"],neighbor_builder=cfg["builder"])
             preds.append(_per_frame_predictions(model,cache,device))
             if args.per_frame_out:
-                frame_rows.extend(per_frame_rows(name,len(preds)-1,cfg,preds[-1]))
+                frame_rows.extend(per_frame_rows(name,len(preds)-1,cfg,preds[-1],identities))
         group={"frames":len(atoms_list),"metrics":[_aggregate(p) for p in preds],"comparisons":[]}
         # Repeat-run scatter: configs identical to config 0.
         repeats=[k for k in range(1,len(configs)) if configs[k]==configs[0]]
@@ -427,7 +455,12 @@ def cmd_eval_ckpt(args):
         report["per_frame_out"]={"path":str(args.per_frame_out),"rows":len(frame_rows),
                                  "columns":list(PER_FRAME_COLUMNS),
                                  "units":{"energy":"eV/atom (prediction - label)","force":"eV/A",
-                                          "stress":"eV/A^3, all nine entries"}}
+                                          "stress":"eV/A^3, all nine entries; stress_res_* signed "
+                                                    "(prediction - label)",
+                                          "density":"atoms/A^3"},
+                                 "identity":{"frame_id":"manifest.json assignment[split] (dataset index)",
+                                             "group":("card grouping[manifest split_field]"
+                                                      if args.card else "blank (pass --card)")}}
     return report,code
 
 
@@ -651,6 +684,17 @@ def cmd_grad_balance(args):
     return report,0
 
 
+# ------------------------------------------------------------------ seed-sd
+
+def cmd_seed_sd(args):
+    from tools.seed_sd import seed_sd
+    reports=[json.loads(Path(p).read_text(encoding="utf-8")) for p in args.report]
+    denom=json.loads(Path(args.denominators).read_text(encoding="utf-8")) if args.denominators else None
+    result=seed_sd(reports,args.split,denom,args.margin_factor)
+    return {"command":"seed-sd","inputs":[str(p) for p in args.report],**result,
+            "verdict":"report_only"},0
+
+
 # --------------------------------------------------------------------- main
 
 def build_parser():
@@ -674,6 +718,14 @@ def build_parser():
     p.add_argument("--split-dir",required=True)
     p.add_argument("--cutoff",type=float,required=True)
     p.add_argument("--skin",type=float,required=True)
+
+    p=sub.add_parser("seed-sd",help="validation seed sd and 2×sd margin from eval-ckpt reports")
+    p.add_argument("--report",action="append",required=True,help="eval-ckpt JSON, one per seed run")
+    p.add_argument("--split",choices=["valid","train"],default="valid",
+                   help="margins come from validation; test is refused")
+    p.add_argument("--denominators",default=None,help="tools/constant_baseline.py JSON")
+    p.add_argument("--margin-factor",type=float,default=2.0)
+    p.add_argument("--json-out",default=None)
 
     p=sub.add_parser("grad-balance",help="per-term gradient norms/cosines on a fixed train panel"); common(p)
     p.add_argument("--ckpt",required=True,help="frozen checkpoint (read only)")
@@ -708,7 +760,11 @@ def build_parser():
             p.add_argument("--per-frame",action="store_true",help="list violating frames")
             p.add_argument("--per-frame-out",default=None,
                            help="CSV with one row per (split, frame, graph config): energy residual, "
-                                "force and nine-entry stress MAE, label magnitudes")
+                                "force and nine-entry stress MAE, label magnitudes, signed stress "
+                                "components (nine, six, hydrostatic, deviatoric), frame id, group, density")
+            p.add_argument("--card",default=None,
+                           help="dataset card JSON; fills the per-frame 'group' column from the "
+                                "manifest's split_field")
         else:
             p.add_argument("--batch",type=int,default=8)
             p.add_argument("--first-index",type=int,default=0)
@@ -730,8 +786,11 @@ def main(argv=None):
             ap.error("--split needs --split-dir")
     handler={"profile-cache":cmd_profile_cache,"graph-parity":cmd_graph_parity,
              "eval-ckpt":cmd_eval_ckpt,"grad-parity":cmd_grad_parity,
-             "grad-balance":cmd_grad_balance}[args.command]
+             "grad-balance":cmd_grad_balance,"seed-sd":cmd_seed_sd}[args.command]
     report,code=handler(args)
+    from tools.provenance import run_provenance
+    report["provenance"]=run_provenance(device=report.get("device"),
+                                        argv=[_sys.argv[0]]+list(argv if argv is not None else _sys.argv[1:]))
     text=json.dumps(report,indent=2,default=str)
     print(text)
     if args.json_out:

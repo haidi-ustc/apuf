@@ -15,3 +15,10 @@
 ## Comparison with v0.7.0
 
 A source diff from `fae0c37` to `9a997fa` shows the same model constructor, dense/sparse forward, energy/force/stress derivative, config reconstruction, five-key save layout and data splitter/label loader. The training cache gained an optional NumPy neighbor builder and precision guard for the smaller default training skin. The training loop gained explicit stress residual units, common loss coefficients, full-batch stress supervision, gradient clipping control and TF32 control. The archived launch explicitly selected the 0.5 Å skin and sparse backend.
+
+# Stage s24 decisions · 2026-12-03
+
+1. **Objective matching by weight calibration, not a reimplemented loop (driver scope decision).** Each framework's own criterion is evaluated on identical predictions and compared with `tools/reference_loss.py`. Only terms whose ratio is constant across batches are calibrated through their weight. Terms whose ratio varies with the batch are reported as `partially matched, factor varies with batch`. Expected from source reading: stress factor 1.0 and pooled forces for MatterSim 1.2.0 and CHGNet 0.4.2. The GPU host measures this.
+2. **New flags default to v0.7.2 behaviour.** `--volume-guard sync` and `--envelope-decay 2.0` are the defaults. `optimizer_update` is a verbatim factoring of the loop body, guarded by a bitwise test against a copy of the v0.7.2 body (`tests/test_volume_guard.py`). New checkpoints carry `decay`, and older ones load with 2.0.
+3. **Speed is reported in structures/s on a shared frame order.** `--max-steps-per-epoch` counts structures. Throughput claims use `tools/profile_step.py` on one order file, paired by repeat.
+

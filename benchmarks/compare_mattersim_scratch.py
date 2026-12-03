@@ -59,6 +59,9 @@ def parse_args(argv=None):
                     help="skip all AtomScaling (not recommended for normal comparison)")
     ap.add_argument("--normalize-forces", action="store_true",
                     help="also apply per-species force RMS scaling; default is raw force units")
+    ap.add_argument("--save-checkpoint", default=None,
+                    help="write the selected (best-validation, EMA) weights and the constructor "
+                         "config here, loadable by tools/comparator_per_frame.py (s24 I1)")
     ap.add_argument("--apuf-summary", default=None,
                     help="optional training_timing.json from train_apuf.py to print side by side")
     a = ap.parse_args(argv)
@@ -267,6 +270,22 @@ def main(argv=None):
 
     # Test the best-validation EMA weights, as train_apuf.py tests its best checkpoint.
     potential.model.load_state_dict(best["state"])
+    saved_checkpoint = None
+    if a.save_checkpoint:
+        ckpt_path = Path(a.save_checkpoint); ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"framework": "mattersim", "mattersim_version": _mattersim_version(),
+                    "state_dict": best["state"], "best_epoch": best["epoch"],
+                    "selection": "lowest MatterSim val_loss, EMA weights",
+                    "model_config": {"num_blocks": a.num_blocks, "units": a.units, "max_l": a.max_l,
+                                     "max_n": a.max_n, "cutoff": a.cutoff,
+                                     "threebody_cutoff": a.threebody_cutoff},
+                    "normalizer": {"present": not a.no_normalize,
+                                   "note": "AtomScaling buffers (scale, shift) are in state_dict"},
+                    "loss": {"force_loss_ratio": a.force_loss_ratio,
+                             "stress_loss_ratio": a.stress_loss_ratio, "loss": a.loss}}, ckpt_path)
+        import hashlib
+        saved_checkpoint = {"path": str(ckpt_path.resolve()),
+                            "sha256": hashlib.sha256(ckpt_path.read_bytes()).hexdigest()}
     t0 = time.perf_counter()
     test = evaluate(potential, g_te, a, m, device)
     test_s = time.perf_counter() - t0
@@ -302,6 +321,9 @@ def main(argv=None):
         "graph_conversion_seconds": convert_s, "test_eval_seconds": test_s,
         "gpu_peak_memory_mb": torch.cuda.max_memory_allocated()/1024**2 if device == "cuda" else None,
         "history": history,
+        "checkpoint": saved_checkpoint,
+        "structures_per_second": steps*a.epochs/max(train_wall, 1e-9),
+        "provenance": _provenance(device),
     }
     rows = [{"model": "M3Gnet-scratch", "parameters": n_params, "train_wall_s": train_wall,
              "E": test["energy_mae_eV_atom"], "F": test["force_mae_eV_A"],
@@ -323,6 +345,12 @@ def main(argv=None):
     print_table(rows)
     print(f"[OUT] {out}")
     return 0
+
+
+def _provenance(device):
+    sys.path.insert(0, str(ROOT))
+    from tools.provenance import run_provenance
+    return run_provenance(device=device)
 
 
 def _mattersim_version():

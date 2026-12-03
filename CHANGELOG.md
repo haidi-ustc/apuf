@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — stage s24 I1–I4 infrastructure (`docs/STAGE_S24_PLAN_V2.md`; no default changes)
+
+- I1 provenance: `tools/provenance.py` records git commit/dirty, Python, torch, CUDA build, driver, device name, TF32 and the full argv in `training_timing.json`, every `diagnose_v071.py` report, both comparator result JSONs, the three-model report and every new s24 tool.
+- I1 export: `eval-ckpt --per-frame-out` adds signed stress residuals (nine, six-component, hydrostatic, deviatoric, deviatoric norm), label pressure, `model`, `frame_id` and `group` (manifest + `--card`), volume and density. Existing magnitude columns are unchanged. `tools/comparator_per_frame.py` writes the same columns from a saved MatterSim or CHGNet checkpoint.
+- I1 checkpoints: the comparator scripts take `--save-checkpoint`. The three-model harness always passes it.
+- I1 margins: `diagnose_v071.py seed-sd` / `tools/seed_sd.py` give the validation seed sd and the 2×sd margin. Test is refused.
+- I1 fix: CHGNet's `loss_profile` record no longer overwrites the energy/force loss weights with unit strings.
+- I2: `--volume-guard {sync,hostside,off}` (default `sync` = v0.7.2) on `train_apuf.py`. `train_apuf.optimizer_update` factors out the unchanged loop body. `tools/sync_census.py` provides a static and a dynamic census. `tools/profile_step.py` adds ordered frame ids, paired structures/s and atoms/s, per-phase timing for APUF and MatterSim, and the paired ratio. The summary reports `train_structures_per_second` and `structures_visited`, so a "step" is no longer misread as an update.
+- I3: `tools/reference_loss.py` provides the framework-free reference loss. `tools/criterion_conformance.py` provides `conform` (value and dL/d(prediction) per framework) and `panel`/`terms`/`merge` (→ `results/s24/calibration.json`). The harness gains `--stress-weight-calibrated`.
+- I4: `--envelope-decay` (default 2.0 Å = every earlier checkpoint) is saved as `decay` in the checkpoint config. Older checkpoints without the key load with 2.0.
+
 ## Unreleased — stage v0.7.3 infrastructure (plan v2 I1–I6; no model or default changes)
 
 - I1: `tools/diagnose_v071.py grad-balance` reports per-term weighted gradient norms, cosines, F/S and F/E ratios, clip fraction and the implied equal-norm stress weight on a seeded train-only panel (`docs/GRADIENT_BALANCE.md`).

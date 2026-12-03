@@ -26,6 +26,7 @@ from chgnet.trainer import Trainer
 from torch.utils.data import DataLoader, Sampler
 
 from train_apuf import CoverageShuffle
+from tools.provenance import run_provenance
 
 GPA = 160.21766208  # eV/A^3 per GPa
 
@@ -100,6 +101,9 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--force-loss-ratio", type=float, default=1.0)
     ap.add_argument("--stress-loss-ratio", type=float, default=0.1)
+    ap.add_argument("--save-checkpoint", default=None,
+                    help="copy CHGNet's selected bestE checkpoint here (CHGNet's own format, "
+                         "loadable with CHGNet.from_dict(ckpt['model'])); s24 I1")
     ap.add_argument("--no-atomref", action="store_true",
                     help="disable train-split-only AtomRef energy baseline")
     a = ap.parse_args()
@@ -181,6 +185,13 @@ def main():
     if not best_files:
         raise RuntimeError("CHGNet trainer did not produce a bestE validation checkpoint")
     best_path=best_files[0]
+    saved_checkpoint=None
+    if a.save_checkpoint:
+        import hashlib
+        target=Path(a.save_checkpoint); target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(best_path,target)
+        saved_checkpoint={"path":str(target.resolve()),"source_name":best_path.name,
+                          "sha256":hashlib.sha256(target.read_bytes()).hexdigest()}
     checkpoint=torch.load(best_path,map_location="cpu",weights_only=False)
     trainer.model.load_state_dict(checkpoint["model"]["state_dict"])
     trainer.model.to(device)
@@ -210,9 +221,12 @@ def main():
         "batch_size": a.batch_size, "seed": a.seed,
         "sampler": "CoverageShuffle_without_replacement_cycle",
         "epoch_sample_counts": [len(x) for x in train_sampler.epoch_indices],
+        # s24: the energy/force unit strings used to share the "energy"/"force" keys and
+        # silently overwrote the loss weights in this record.
         "loss_profile": {"energy":1.0,"force":a.force_loss_ratio,
                          "stress":a.stress_loss_ratio,"stress_unit":"GPa",
-                         "criterion":"MSE","energy":"eV/atom","force":"eV/A"},
+                         "criterion":"MSE","energy_unit":"eV/atom","force_unit":"eV/A",
+                         "force_reduction":"MSE pooled over all atoms of the batch (CombinedLoss)"},
         "atomref": "train_fitted_linear_composition" if not a.no_atomref else "disabled",
         "device":device,"gpu_name":torch.cuda.get_device_name(0) if device=="cuda" else None,
         "tf32":False,
@@ -223,6 +237,9 @@ def main():
         "test": {"energy_mae_eV_atom": e_mae, "force_mae_eV_A": f_mae,
                  "stress_mae_eV_A3": s_mae, "stress_mae_GPa": s_mae_gpa},
         "test_frames": int(n),
+        "checkpoint": saved_checkpoint,
+        "structures_per_second": steps*a.epochs/max(wall,1e-9),
+        "provenance": run_provenance(device=device),
     }
     print(json.dumps(res, indent=2))
     if a.out:
