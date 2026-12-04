@@ -1171,3 +1171,55 @@ The strongest current result is the v0.7.2 Li energy MAE. The most important cur
 The correct next move is therefore **baseline provenance → physics contract → multi-seed diagnosis → controlled descriptor ablation → measured GPU optimization → concrete Lean proofs → multi-element holdouts → MD validation**.
 
 This order reduces the risk of spending engineering effort on a more complex model when the true limiting factor may instead be labels, derivatives, task balance, data coverage, or implementation details.
+
+## 20. Stage s24 outcome (2026-12-04) — Phase 3 targets met
+
+All three accuracy targets of §7 are met on a three-seed sealed-test band, and the throughput goal moved in
+the opposite direction from where it started: APUF is now faster than the comparator it was 2.21 × slower
+than.
+
+**Final model configuration** (differs from v0.7.2 in exactly two archived knobs):
+
+| setting | v0.7.2 | final |
+|---|---|---|
+| `--radial-channels` | 4 | **12** |
+| `--lambda-stress` (GPa) | 0.1 | **8e-4** |
+| everything else | — | unchanged (rank 8, hidden 64, cutoff 5.0, decay 2.0, sparse backend, skin 0.5) |
+
+**Sealed test, three seeds, `eval-ckpt` on the saved checkpoint, normalised by the frozen denominators:**
+
+| metric | target | final mean | sd | MatterSim mean | ratio |
+|---|---:|---:|---:|---:|---:|
+| energy | ≤ 6.75 % | **5.27 %** | 0.67 | 10.08 % | 1.91 × better |
+| force | ≤ 13.1 % | **8.64 %** | 0.08 | 13.02 % | 1.51 × better |
+| stress | ≤ 4.83 % | **4.41 %** | 0.14 | 4.84 % | 1.10 × better |
+
+Parameters: 98 161 total, ~10⁴ active on one element, against MatterSim's 75 593 (≈7 × 10⁴ active). Cost of the
+change over v0.7.2: +22 % in the per-element tables, no measurable epoch time (21.2 s vs 21.6 s).
+
+**Throughput.** Training step 23.0 → 177.8 structures/s (7.5 ×) and full 40-epoch protocol 3 063 s → 843 s
+(3.6 ×), from three changes that provably do not alter the output: persistent tensor cache, host-side volume
+guard, opt-in batched frame path. The batched path reproduces the looped model to every printed digit at
+protocol scale; it stays opt-in so v0.7.2 remains bit-reproducible.
+
+**Mechanism, in the order it was established.** Gradient shares were 1.4 / 0.6 / 98.0 % because a GPa stress
+residual enters the squared loss 160.2² ≈ 25 700 × the same residual in eV/Å³ — so force was starved by a unit
+convention, not by the descriptor. Correcting the weight fixed force to parity. The residual stress gap then
+proved to be a *volumetric* error (hydrostatic part = 89 % of squared error, diagonal components 7.3 × the
+shear), and it was closed by radial resolution plus a heavier stress weight **together**: at radial 4 the
+weight alone stalls (6.91 % → 6.08 %), and at λ 2e-4 the resolution alone stalls (6.91 % → 5.30 %). Neither
+lever reaches the target alone.
+
+**Ruled out along the way, each with a measurement:** descriptor width (16 × arithmetic, −6 % throughput, no
+accuracy effect), envelope decay 2.0 → 4.0 Å (inside seed noise), low-rank rank 8 → 12 (energy only, for 40 %
+more parameters), an explicit volume basis a·v + b/v + c in the energy (null; training drove the coefficients
+to 900 × below what the residual fit demanded), and a constant or volume-linear pressure correction (worth
+3 % of MAE, not the 21 % of rms I first reported).
+
+**Open items, in priority order.** (1) The checkpoint-selection rule: valid energy carries half the selection
+weight, has a large seed sd, and the saved checkpoint is not the epoch the training log's composite score
+picks — two different "best" models exist depending on which you read. (2) The cross-model objective
+calibration is still unbuilt: `results/s24/` does not exist, so the published three-model table has not been
+regenerated under a matched criterion, and CHGNet is still one seed. (3) Validation batching: the eval loop is
+now 65 % of epoch time. (4) The stress label probe cannot be applied to this dataset — there are no
+near-duplicate frames in the stiff tail, so label quality remains unexamined rather than exonerated.
