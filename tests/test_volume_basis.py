@@ -11,6 +11,7 @@ Carrying assertions:
     at the default architecture, and the forward returns the sparse-path energy bitwise;
   * the trainer records the basis and v0 in the checkpoint config and provenance.
 """
+import io
 import json
 import sys
 import tempfile
@@ -33,7 +34,23 @@ SPECS = ("v", "v2", "inv", "ln", "audit", "linear_inverse")
 
 
 def li(n):
-    return read(str(ROOT / "examples" / "Li.xyz"), index=f":{n}")
+    """Frames from examples/Li.xyz; a synthetic calculator is attached when the file supplies no
+    labels, because these tests compare model-to-model and never use the reference values."""
+    import numpy as np
+    from ase.calculators.singlepoint import SinglePointCalculator
+    frames = read(str(ROOT / "examples" / "Li.xyz"), index=f":{n}")
+    for a in frames:
+        ok = True
+        for prop in ("energy", "forces", "stress"):
+            try:
+                a.get_potential_energy() if prop == "energy" else (
+                    a.get_forces() if prop == "forces" else a.get_stress())
+            except Exception:
+                ok = False
+        if not ok:
+            a.calc = SinglePointCalculator(
+                a, energy=-1.0 * len(a), forces=np.zeros((len(a), 3)), stress=np.zeros(6))
+    return frames
 
 
 def cache64(frames):
@@ -105,7 +122,8 @@ class InitialisationTests(unittest.TestCase):
     def test_config_round_trip(self):
         _, on = models("audit")
         set_coefficients(on)
-        config = dict(SMALL, volume_basis="audit", volume_basis_v0=V0)
+        config = dict(SMALL, radial_scalars=True, radial_species=True, angular_quadrupole=True,
+                      volume_basis="audit", volume_basis_v0=V0)
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "m.pt"
             torch.save({"state_dict": on.state_dict(), "config": config}, path)
@@ -199,9 +217,10 @@ class DerivativeTests(unittest.TestCase):
             energy_force_stress_batch(on, [item, flat], [False, False], create_graph=False)
 
     def test_not_fully_periodic_frames_get_no_volume_term(self):
-        frames = li(2)
-        frames[0].pbc = (True, True, False)
-        cache = cache64(frames)
+        # pbc is overridden in the cache entry, not on the Atoms object: ASE refuses get_stress()
+        # on a partially periodic cell, and the trainer's cache builder reads stress from it.
+        cache = cache64(li(2))
+        cache[0] = dict(cache[0], pbc=(True, True, False))
         off, on = models("audit")
         set_coefficients(on)
         for a, b in zip(efs(off, cache[0]), efs(on, cache[0])):
@@ -209,13 +228,13 @@ class DerivativeTests(unittest.TestCase):
 
     def test_batched_path_matches_single_frames_with_mixed_periodicity(self):
         frames = li(4)
-        frames[1].pbc = (True, True, False)
         cluster = frames[3][:9].copy()
         cluster.pbc = False
         cluster.cell = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
         from ase.calculators.singlepoint import SinglePointCalculator
         cluster.calc = SinglePointCalculator(cluster, energy=-10.0, forces=frames[3].get_forces()[:9])
         cache = cache64(frames[:3] + [cluster])
+        cache[1] = dict(cache[1], pbc=(True, True, False))
         _, on = models("audit")
         set_coefficients(on, seed=2)
         flags = [True] * 4
@@ -242,7 +261,7 @@ class TrainerTests(unittest.TestCase):
         argv = ["train_apuf.py", "--train", str(split), "--valid", str(split), "--test", str(split),
                 "--out", str(out), "--epochs", "1", "--device", "cpu", "--hidden", "8", "--rank", "2",
                 "--batch-size", "3", "--max-steps-per-epoch", "6", "--no-cache", *extra]
-        with patch.object(sys, "argv", argv), patch("sys.stdout"):
+        with patch.object(sys, "argv", argv), patch("sys.stdout", new=io.StringIO()):
             train_apuf.main()
         return (train_apuf.load_checkpoint(out, "cpu"),
                 json.loads((Path(directory) / "training_timing.json").read_text()), split)
