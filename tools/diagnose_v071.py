@@ -397,6 +397,17 @@ def _violations(a, b, key, atol, rtol):
     return bad
 
 
+def stress_components_of(preds):
+    """s24 V2 decomposition (tools/stress_components.py) of one config's predictions."""
+    from tools.stress_components import stress_component_report
+    rows=[p for p in preds if p["stress"] is not None and p["label_stress"] is not None]
+    return stress_component_report(
+        [(p["stress"]-p["label_stress"]).tolist() for p in rows],
+        [p["label_stress"].tolist() for p in rows],
+        volumes=[p["volume"] for p in rows] if all(p["volume"] for p in rows) else None,
+        natoms=[int(p["label_force"].shape[0]) for p in rows])
+
+
 def cmd_eval_ckpt(args):
     from train_apuf import make_cache
     device=_device(args.device)
@@ -429,6 +440,8 @@ def cmd_eval_ckpt(args):
             if args.per_frame_out:
                 frame_rows.extend(per_frame_rows(name,len(preds)-1,cfg,preds[-1],identities))
         group={"frames":len(atoms_list),"metrics":[_aggregate(p) for p in preds],"comparisons":[]}
+        if args.stress_components:
+            group["stress_components"]=[stress_components_of(p) for p in preds]
         # Repeat-run scatter: configs identical to config 0.
         repeats=[k for k in range(1,len(configs)) if configs[k]==configs[0]]
         scatter={key:max([_max_abs(preds[0],preds[k],key)[0] for k in repeats] or [0.0])
@@ -762,6 +775,9 @@ def build_parser():
                            help="CSV with one row per (split, frame, graph config): energy residual, "
                                 "force and nine-entry stress MAE, label magnitudes, signed stress "
                                 "components (nine, six, hydrostatic, deviatoric), frame id, group, density")
+            p.add_argument("--stress-components",action="store_true",
+                           help="(s24 V2) per group and config: hydrostatic/deviatoric and diagonal/"
+                                "off-diagonal stress error split, top-1%%/5%% concentration")
             p.add_argument("--card",default=None,
                            help="dataset card JSON; fills the per-frame 'group' column from the "
                                 "manifest's split_field")

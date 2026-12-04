@@ -16,13 +16,15 @@ from itertools import product
 import torch
 from torch import nn
 
+from src import volume_basis as _vb
+
 
 class APUFInvariant(nn.Module):
     def __init__(
         self, max_z=118, hidden=64, rank=8, radial_channels=4,
         cutoff=5.0, decay=2.0, image_range=1, alpha=0.25,
         radial_scalars=True, radial_species=True, angular_quadrupole=True,
-        angular_species_rank=4,
+        angular_species_rank=4, volume_basis="off", volume_basis_v0=None,
     ):
         super().__init__()
         if rank < 1 or hidden < rank or radial_channels < 1:
@@ -75,6 +77,15 @@ class APUFInvariant(nn.Module):
         )
         shifts=list(product(range(-image_range,image_range+1),repeat=3))
         self.register_buffer("image_shifts",torch.tensor(shifts,dtype=torch.get_default_dtype()),persistent=False)
+        # s24 V1 volume basis (src/volume_basis.py has the exact form). Registered last and
+        # zero-initialised, so no RNG draw and no earlier parameter changes; 'off' registers
+        # nothing, so state_dict, parameter order and every output are those of v0.7.2.
+        self.volume_basis,self.volume_basis_v0=_vb.check(volume_basis,volume_basis_v0)
+        self.volume_terms=_vb.resolve(self.volume_basis)
+        if self.volume_terms:
+            self.volume_coeff=nn.Parameter(torch.zeros(max_z+1,len(self.volume_terms)))
+        else:
+            self.volume_coeff=None
 
     def _gaussian_basis(self, dist, dtype):
         centers=(torch.arange(self.radial_channels,device=dist.device,dtype=dtype)+1.0)
@@ -90,6 +101,33 @@ class APUFInvariant(nn.Module):
     def _quadrupole_gram(q):
         # q[n,k,a,b] is a symmetric traceless rank-2 moment.
         return torch.einsum("nkab,nlab->nkl",q,q)
+
+    @staticmethod
+    def _require_positive_volume(ok):
+        """Fail loudly on V/N <= 0 instead of producing inf/NaN from 1/v or ln v. On CPU the check
+        raises ValueError; on an accelerator it is a device-side assert (torch._assert_async), so the
+        training step gains no host synchronisation and still aborts."""
+        if ok.device.type=="cpu" or not hasattr(torch,"_assert_async"):
+            if not bool(ok.all()):
+                raise ValueError("volume basis: periodic frame with non-positive volume per atom")
+        else:
+            torch._assert_async(ok.all())
+
+    def _volume_atom_energies(self,z,v):
+        """Per-atom volume-basis energy phi_{z_i}(v_i) in eV; v [N] > 0 is the volume per atom of
+        each atom's frame. Monomials as src/volume_basis.py: v/v0, (v/v0)^2, v0/v, ln(v/v0)."""
+        x=v/self.volume_basis_v0
+        build={"v":lambda: x,"v2":lambda: x*x,"inv":lambda: 1.0/x,"ln":lambda: torch.log(x)}
+        features=torch.stack([build[t]() for t in self.volume_terms],dim=-1)
+        return (self.volume_coeff[z].to(v.dtype)*features).sum(-1)
+
+    def _volume_energy(self,z,lat,pbc):
+        """E_vol of one frame; zero contribution (not added) unless periodic in all directions."""
+        if pbc is not None and not all(bool(x) for x in pbc):
+            return None
+        v=torch.linalg.det(lat).abs()/z.numel()
+        self._require_positive_volume(v>0)
+        return self._volume_atom_energies(z,v.expand(z.numel())).sum()
 
     def _forward_dense(self,z,pos,lat,pbc=None,image_shifts=None):
         n=z.numel()
@@ -182,7 +220,7 @@ class APUFInvariant(nn.Module):
         return self._sparse_atom_energies(z,pos,edge_i,edge_j,shifts,shifts@lat).sum()
 
     def forward_frames(self, atomic_numbers, positions, cells, strain, atom_frame, edge_index,
-                       edge_shifts, n_frames):
+                       edge_shifts, n_frames, periodic=None):
         """Per-frame energies [B] of B frames concatenated along the atom axis (s24 S3).
 
         positions [N,3] and atomic_numbers [N] are the frames' atoms in order; atom_frame [N]
@@ -191,6 +229,7 @@ class APUFInvariant(nn.Module):
         image shifts. Each frame is deformed by its own (I + strain_b) exactly as forward()
         deforms a single frame, so d(sum_b E_b)/d(strain_b) = dE_b/d(strain_b). Frames share
         no edges, hence every per-atom quantity equals the single-frame one.
+        periodic [B] bools (fully periodic frames) is needed only with a volume basis.
         """
         z=atomic_numbers.to(device=positions.device,dtype=torch.long)
         eye=torch.eye(3,dtype=positions.dtype,device=positions.device)
@@ -202,6 +241,20 @@ class APUFInvariant(nn.Module):
         shifts=edge_shifts.to(device=positions.device,dtype=positions.dtype)
         shift_vectors=torch.einsum("ek,ekl->el",shifts,lat[atom_frame[edge_i]])
         atom_energy=self._sparse_atom_energies(z,pos,edge_i,edge_j,shifts,shift_vectors)
+        if self.volume_terms:
+            if periodic is None or len(periodic)!=n_frames:
+                raise ValueError("forward_frames with a volume basis needs one periodic flag per frame")
+            counts=torch.zeros(n_frames,dtype=positions.dtype,device=positions.device).index_add(
+                0,atom_frame,torch.ones_like(atom_energy))
+            frame_mask=torch.tensor([bool(p) for p in periodic],device=positions.device)
+            # Non-periodic frames may have a zero cell: substitute v = 1 before 1/v and ln v so neither
+            # the value nor the (masked) gradient becomes inf/NaN, then mask their energy to zero.
+            frame_v=torch.linalg.det(lat).abs()/counts
+            self._require_positive_volume((frame_v>0)|~frame_mask)
+            v=torch.where(frame_mask,frame_v,torch.ones_like(counts))[atom_frame]
+            mask=frame_mask[atom_frame]
+            atom_energy=atom_energy+torch.where(mask,self._volume_atom_energies(z,v),
+                                                torch.zeros_like(atom_energy))
         return torch.zeros(n_frames,dtype=positions.dtype,device=positions.device).index_add(
             0,atom_frame,atom_energy)
 
@@ -292,8 +345,14 @@ class APUFInvariant(nn.Module):
         else:
             pos,lat=positions,cell
         if edge_index is not None:
-            return self._forward_sparse(z,pos,lat,edge_index,edge_shifts)
-        return self._forward_dense(z,pos,lat,pbc=pbc,image_shifts=image_shifts)
+            energy=self._forward_sparse(z,pos,lat,edge_index,edge_shifts)
+        else:
+            energy=self._forward_dense(z,pos,lat,pbc=pbc,image_shifts=image_shifts)
+        if self.volume_terms:
+            extra=self._volume_energy(z,lat,pbc)
+            if extra is not None:
+                energy=energy+extra
+        return energy
 
 
 def model_from_config(config):
@@ -408,7 +467,8 @@ def energy_force_stress_batch(model, frames, compute_stress, create_graph=True, 
     periodic=[any(f["pbc"]) for f in frames]
     wanted=[k for k in range(b) if compute_stress[k] and periodic[k]]
     with span("energy_forward"):
-        energies=model.forward_frames(z,pos,cells,eps_sym,atom_frame,edge_index,edge_shifts,b)
+        energies=model.forward_frames(z,pos,cells,eps_sym,atom_frame,edge_index,edge_shifts,b,
+                                      periodic=[all(f["pbc"]) for f in frames])
     with span("force_stress_derivative"):
         inputs=[pos,eps] if wanted else [pos]
         grads=torch.autograd.grad(energies.sum(),inputs,create_graph=create_graph,retain_graph=True)

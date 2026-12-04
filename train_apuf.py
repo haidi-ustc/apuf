@@ -10,6 +10,7 @@ GPA_PER_EV_A3 = 160.21766208  # 1 eV/A^3 in GPa
 from src.apuf_invariant import (APUFInvariant, VOLUME_GUARDS, energy_force_stress,
                                 energy_force_stress_batch, host_volume_ok)
 from src.data_pipeline import _sha256, load_ase_atoms, prepare_dataset
+from src import volume_basis
 from tools.provenance import run_provenance
 
 DEFAULT_TENSOR_CACHE_DIR = str(Path(__file__).resolve().parent/"results"/"tensor_cache")
@@ -61,6 +62,12 @@ def checkpoint_provenance(args, git, model):
                  "stress_per_batch": args.stress_per_batch},
         "volume_guard": getattr(args, "volume_guard", "sync"),
         "envelope_decay_A": getattr(args, "envelope_decay", DEFAULT_ENVELOPE_DECAY),
+        "volume_basis": {"basis": getattr(model, "volume_basis", "off"),
+                         "v0_A3_per_atom": getattr(model, "volume_basis_v0", None),
+                         "v0_source": getattr(args, "volume_basis_v0_source", None),
+                         "terms": list(getattr(model, "volume_terms", ())),
+                         "pressure_per_unit_weight": volume_basis.describe(getattr(model, "volume_basis", "off")),
+                         "functional_form": volume_basis.FORM},
         "precision": {"dtype": str(parameter.dtype), "device": str(parameter.device),
                       "tf32_requested": args.tf32,
                       "matmul_allow_tf32": torch.backends.cuda.matmul.allow_tf32,
@@ -454,8 +461,14 @@ def optimizer_update(model, opt, train_cache, batch_indices, args, device, phase
             "stress_samples":stress_samples,"frames":batch_n}
 
 
-def evaluate(model, cache, device, include_symmetric_stress=False, volume_guard="sync"):
-    """Aggregate errors on device and synchronize only once per split."""
+def evaluate(model, cache, device, include_symmetric_stress=False, volume_guard="sync",
+             stress_components=False):
+    """Aggregate errors on device and synchronize only once per split.
+
+    stress_components (s24 V2): also keep each frame's signed 3x3 stress residual (on device,
+    one copy to host at the end) and add metrics["stress_components"]
+    (tools/stress_components.py: hydrostatic/deviatoric and diagonal/off-diagonal splits,
+    top-1 %/5 % squared-error concentration, correlation with |label|)."""
     e_sum=torch.zeros((),device=device)
     f_sum=torch.zeros((),device=device)
     s_sum=torch.zeros((),device=device)
@@ -463,6 +476,7 @@ def evaluate(model, cache, device, include_symmetric_stress=False, volume_guard=
         six_sum = torch.zeros((), device=device, dtype=torch.float64)
         row, col = torch.triu_indices(3, 3, device=device)
     e_count=f_count=s_count=0
+    residuals=[]; labels=[]; frame_meta=[]
     model.eval()
     for item in cache:
         with torch.enable_grad():
@@ -478,6 +492,9 @@ def evaluate(model, cache, device, include_symmetric_stress=False, volume_guard=
         e_count+=1
         f_count+=item["force"].numel()
         if item["stress"] is not None and stress is not None:
+            if stress_components:
+                residuals.append(stress.detach()-item["stress"]); labels.append(item["stress"])
+                frame_meta.append((item["natoms"],item["cell"]))
             error = (stress.detach()-item["stress"]).abs()
             s_sum=s_sum+error.sum()
             s_count+=item["stress"].numel()
@@ -492,6 +509,16 @@ def evaluate(model, cache, device, include_symmetric_stress=False, volume_guard=
     }
     if include_symmetric_stress:
         metrics["stress_mae_six_eV_A3"] = six_sum.item() / (6 * (s_count // 9)) if s_count else None
+    if stress_components:
+        from tools.stress_components import stress_component_report
+        if residuals:
+            r=torch.stack(residuals).double().cpu().tolist()
+            lab=torch.stack(labels).double().cpu().tolist()
+            vols=torch.stack([cell.double() for _,cell in frame_meta]).cpu().det().abs().tolist()
+            metrics["stress_components"]=stress_component_report(
+                r,lab,volumes=vols,natoms=[n for n,_ in frame_meta])
+        else:
+            metrics["stress_components"]=None
     return metrics
 
 
@@ -556,6 +583,13 @@ def clip_statistics(pre_clip_norms, clip):
         "clip_multiplier_p50":float(m50),"clip_multiplier_p90":float(m90),
         "clip_multiplier_p99":float(m99),"clip_multiplier_min":float(multiplier.min()),
     }
+
+
+def _volume_basis_arg(text):
+    try:
+        return volume_basis.normalize(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc))
 
 
 def build_arg_parser():
@@ -645,6 +679,18 @@ def build_arg_parser():
                          "disjoint union of the batch's frames (sparse backend only); off by default")
     ap.add_argument("--no-batch-frames",dest="batch_frames",action="store_false",
                     help="the per-structure loop of v0.7.2 (default)")
+    ap.add_argument("--volume-basis",type=_volume_basis_arg,default="off",
+                    help="(s24 V1) per-element energy sum_m w_em*m(v), v=V/N, fully periodic frames, "
+                         "zero-initialised; monomials v=v/v0, v2=(v/v0)^2, inv=v0/v, ln=ln(v/v0). Presets: "
+                         "audit=v,v2,ln (P = g + a*v - b/v, the audit's family), linear=v (P const), "
+                         "inverse=inv (P ~ 1/v^2), linear_inverse=v,inv; or a comma list such as v,ln. "
+                         "off (default) is the v0.7.2 model. See src/volume_basis.py")
+    ap.add_argument("--volume-basis-v0",type=float,default=None,
+                    help="reference volume per atom v0 (A^3/atom); default: mean V/N of the fully "
+                         "periodic training frames")
+    ap.add_argument("--stress-components",action="store_true",
+                    help="(s24 V2) add the stress error decomposition (hydrostatic/deviatoric, "
+                         "diagonal/off-diagonal, top-1%%/5%% concentration) to the test metrics")
     ap.add_argument("--no-shuffle",action="store_true")
     return ap
 
@@ -747,18 +793,39 @@ def main():
         print("[NEIGHBORS] backend=dense (reference implementation)",flush=True)
 
     max_z=max(int(a.numbers.max()) for a in train+valid+test)
+    volume_v0=None
+    if args.volume_basis!="off":
+        for split_name,frames in (("train",train),("valid",valid),("test",test)):
+            bad=volume_basis.nonpositive_volume_frames(
+                (float(abs(np.linalg.det(a.cell.array))),len(a),tuple(bool(x) for x in a.pbc)) for a in frames)
+            if bad:
+                raise ValueError(f"--volume-basis {args.volume_basis}: {split_name} frames {bad[:10]} are fully "
+                                 "periodic with non-positive volume per atom (1/v and ln v undefined)")
+        if args.volume_basis_v0 is not None:
+            volume_v0=float(args.volume_basis_v0); args.volume_basis_v0_source="--volume-basis-v0"
+        else:
+            volume_v0=volume_basis.reference_volume_per_atom(
+                (float(abs(np.linalg.det(a.cell.array))),len(a),tuple(bool(x) for x in a.pbc)) for a in train)
+            args.volume_basis_v0_source="mean V/N of fully periodic train frames"
     model=APUFInvariant(max_z=max(118,max_z),hidden=args.hidden,rank=args.rank,
                         radial_channels=args.radial_channels,cutoff=args.cutoff,
                         decay=args.envelope_decay,
                         radial_scalars=args.radial_scalars,radial_species=args.radial_species,
                         angular_quadrupole=args.angular_quadrupole,
-                        angular_species_rank=args.angular_species_rank).to(device=device,dtype=torch.float32)
+                        angular_species_rank=args.angular_species_rank,
+                        volume_basis=args.volume_basis,volume_basis_v0=volume_v0).to(device=device,dtype=torch.float32)
     print(f"[MODEL] parameters={sum(p.numel() for p in model.parameters())} hidden={args.hidden} "
           f"rank={args.rank} radial_channels={args.radial_channels} cutoff={args.cutoff} "
           f"envelope_decay={args.envelope_decay} "
           f"radial_scalars={args.radial_scalars} radial_species={args.radial_species} "
           f"angular_quadrupole={args.angular_quadrupole} angular_species_rank={args.angular_species_rank} "
           f"neighbor_backend={args.neighbor_backend}",flush=True)
+    if args.volume_basis!="off":
+        print(f"[MODEL] volume_basis={args.volume_basis} terms={','.join(model.volume_terms)} "
+              f"pressure_per_unit_weight={volume_basis.describe(args.volume_basis)} "
+              f"v0_A3_per_atom={volume_v0:.6g} ({args.volume_basis_v0_source}) "
+              f"active_parameters_added={volume_basis.active_parameters(args.volume_basis,[int(z) for a in train for z in a.numbers])} "
+              f"form: {volume_basis.FORM}",flush=True)
     elemental_reference=fit_elemental_reference(model,train,device)
     provenance = checkpoint_provenance(args, git, model)
     if args.data:
@@ -876,7 +943,8 @@ def main():
                 "radial_scalars":bool(args.radial_scalars),
                 "radial_species":bool(args.radial_species),
                 "angular_quadrupole":bool(args.angular_quadrupole),
-                "angular_species_rank":int(args.angular_species_rank)},
+                "angular_species_rank":int(args.angular_species_rank),
+                "volume_basis":model.volume_basis,"volume_basis_v0":model.volume_basis_v0},
                 "history":epoch_rows+[rec],"best_epoch":best_epoch,
                 "code_version":code_version(),"provenance":provenance},out)
         else:
@@ -897,7 +965,8 @@ def main():
     if out.exists():
         best_ckpt=load_checkpoint(out,device)
         model.load_state_dict(best_ckpt["state_dict"])
-    test_metrics=evaluate(model,test_cache,device,volume_guard=args.volume_guard) if test_cache else None
+    test_metrics=evaluate(model,test_cache,device,volume_guard=args.volume_guard,
+                          stress_components=args.stress_components) if test_cache else None
     total_seconds=time.perf_counter()-total_start
     summary={
         "started":started,"finished":stamp(),"device":str(device),
@@ -920,6 +989,10 @@ def main():
         "tf32":args.tf32,"grad_clip":args.grad_clip,"clip_stats":args.clip_stats,
         "volume_guard":args.volume_guard,"envelope_decay_A":args.envelope_decay,
         "rank":args.rank,"hidden":args.hidden,
+        "volume_basis":{"basis":model.volume_basis,"v0_A3_per_atom":model.volume_basis_v0,
+                        "terms":list(model.volume_terms),
+                        "active_parameters_added":volume_basis.active_parameters(
+                            model.volume_basis,[int(z) for a in train for z in a.numbers])},
         # Units (s24 F4): one "step" of --max-steps-per-epoch is one structure, not one update.
         "structures_visited":int(sum(r["steps"] for r in epoch_rows)),
         "train_structures_per_second":(sum(r["steps"] for r in epoch_rows)/

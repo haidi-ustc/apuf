@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — stage s24 V1–V3 stress audit follow-up (default off; v0.7.2 unchanged)
+
+- V1: `--volume-basis` adds a per-element energy Σ_m w_em·m(v) for fully periodic frames, with v = V/N. The monomials are `v` = v/v0, `v2` = (v/v0)², `inv` = v0/v and `ln` = ln(v/v0); there is no constant term. Each takes a preset name or a comma list.
+  - Presets: `audit` = v, v2, ln gives P = γ + α·v − β/v, the pressure family the s24 audit selected. `linear` = v gives constant P. `inverse` = inv gives P ∝ 1/v². `linear_inverse` = v, inv gives const + 1/v².
+  - The weights start at zero. v0 is the mean V/N of the fully periodic training frames, or `--volume-basis-v0`.
+  - Forces are unaffected, and the stress added is dE/dV·I. A non-positive volume per atom raises: the trainer checks every split before training, and the model raises on CPU or uses a device-side assert on GPU.
+  - `src/volume_basis.py` gives the exact form, each monomial's pressure law and the audit (γ, α, β) mapping.
+  - The checkpoint config records the canonical `volume_basis` and `volume_basis_v0`, and configs without them load as `off`. The provenance and the summary record the terms, the pressure per unit weight, v0 and how v0 was set, plus the active parameters added.
+  - The draft name `cubic` (a·v/v0 + b·v0/v + c) is refused as withdrawn.
+  - `off` registers no parameter.
+- V2: `tools/stress_components.py` provides the hydrostatic/deviatoric/antisymmetric and diagonal/off-diagonal splits of the squared stress error, the diagonal and off-diagonal rms, top-1 %/5 % concentration and correlation with |σ_label| and N/V. It is exposed as `train_apuf.py --stress-components` (test metrics) and `diagnose_v071.py eval-ckpt --stress-components` (every group and graph config).
+- V3: `tools/stress_label_probe.py` checks label self-consistency on the stiff tail, using labels only. It checks stress symmetry against the printed precision, and checks the energy–volume consistency of near-duplicate pairs (trapezoid along the (s, h) path; residual δσ_h = δ/ΔV) in |ΔV|/V bins, for the focus set vs the rest. An optional ratio to the model's stress error is reported.
+
 ## Unreleased — stage s24 S1–S3 throughput (no default change to numerics)
 
 - S1: a persistent tensor cache (`src/tensor_cache.py`, `train_apuf.cached_make_cache`). Host-side `make_cache` items are stored under `results/tensor_cache/<sha256>/`, or under `--cache-dir`. The key covers the split path and SHA-256, frame ids, cutoff, skin, backend, builder, image range, dtype, digests of the builder code (`make_cache`, `get_labels`, `get_stress`, `host_volume_ok`, `load_ase_atoms`, `src/neighbors.py`) and the numpy/ASE/torch/MatterSim versions. A manifest records the key inputs and the items digest. Writes are atomic. `--no-cache` restores the in-memory build. A hit is bit-identical (`tests/test_tensor_cache.py`). The summary gains `tensor_cache`, and the log gains `[CACHE]` lines.
